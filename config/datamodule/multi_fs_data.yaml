@@ -1,0 +1,63 @@
+_target_: open_universe.datasets.DataModule
+skip_test: true   # 关键：直接跳过 test
+
+train:
+  dataset: multifs_data_train
+  dl_opts:
+      batch_size: 16
+      shuffle: true
+      drop_last: false
+      same_sr_batch: true
+      only_fs: 16000
+      sampler_seed: 0
+
+val:
+  dataset: multifs_data_validation
+  dl_opts:
+    batch_size: 16
+    shuffle: false
+    drop_last: false
+    same_sr_batch: true
+    only_fs: 16000
+    sampler_seed: 0
+
+test:
+  dataset: multifs_data_test
+  dl_opts:
+    batch_size: 16
+    shuffle: false
+    drop_last: false
+    same_sr_batch: true
+    only_fs: 16000
+    sampler_seed: 0
+
+datasets:
+  multifs_data_train:
+    _target_: open_universe.datasets.NoisyDatasetFromMetaTSV
+    root_dir: /beegfs/work_fast/teamproject_mmseg/DATA
+    meta_tsv: /beegfs/work_fast/teamproject_mmseg/DATA/multifs_data_train/log/meta.tsv
+    split: multifs_data_train
+    audio_len_sec: 2
+    require_clean: true
+    verify_sr: true
+    mono_mixdown: false
+
+  multifs_data_validation:
+    _target_: open_universe.datasets.NoisyDatasetFromMetaTSV
+    root_dir: ${..multifs_data_train.root_dir}
+    meta_tsv: /beegfs/work_fast/teamproject_mmseg/DATA/multifs_data_validation/log/meta.tsv
+    split: multifs_data_validation
+    audio_len_sec: 2
+    require_clean: true
+    verify_sr: true
+    mono_mixdown: false
+
+  multifs_data_test:
+    _target_: open_universe.datasets.NoisyDatasetFromMetaTSV
+    root_dir: ${..multifs_data_train.root_dir}
+    meta_tsv: /beegfs/work_fast/teamproject_mmseg/DATA/multifs_data_test/log/meta.tsv
+    split: multifs_data_test
+    audio_len_sec: null      # test 不裁剪
+    require_clean: true
+    verify_sr: true
+    mono_mixdown: false

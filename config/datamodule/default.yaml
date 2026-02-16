@@ -1,0 +1,260 @@
+_target_: open_universe.datasets.DataModule
+train:
+    dataset: urgent2025goodix-train-wocv-16k
+    dl_opts:
+        pin_memory: true #persistent_workers: false
+        num_workers: 2
+        shuffle: true
+        batch_size: 16  # project 16
+val:
+    dataset: urgent2025goodix-validation-wocv-16k
+    dl_opts:
+        pin_memory: true
+        num_workers: 2
+        shuffle: false
+        batch_size: 32
+test:
+    dataset: urgent2025goodix-validation-wocv-16k
+    dl_opts:
+        pin_memory: true
+        num_workers: 4
+        shuffle: false
+        batch_size: 1
+
+datasets:
+    vb-train-16k:
+        _target_: open_universe.datasets.NoisyDataset
+        audio_path: data/voicebank_demand/16k
+        fs: 16000
+        split: train
+        audio_len: 2.0
+    vb-val-16k:
+        _target_: open_universe.datasets.NoisyDataset
+        audio_path: ${..vb-train-16k.audio_path}
+        fs: ${..vb-train-16k.fs}
+        split: val
+        audio_len: null
+    vb-test-16k:
+        _target_: open_universe.datasets.NoisyDataset
+        audio_path: ${..vb-train-16k.audio_path}
+        fs: ${..vb-train-16k.fs}
+        split: test
+        audio_len: null
+    vb-train-24k:
+        _target_: open_universe.datasets.NoisyDataset
+        audio_path: data/voicebank_demand/24k
+        fs: 24000
+        split: train
+        audio_len: 2.0
+    vb-val-24k:
+        _target_: open_universe.datasets.NoisyDataset
+        audio_path: ${..vb-train-24k.audio_path}
+        fs: ${..vb-train-24k.fs}
+        split: val
+        audio_len: null
+    vb-test-24k:
+        _target_: open_universe.datasets.NoisyDataset
+        audio_path: ${..vb-train-24k.audio_path}
+        fs: ${..vb-train-24k.fs}
+        split: test
+        audio_len: null
+
+    ear-train-16k:
+        _target_: open_universe.datasets.NoisyDataset
+        audio_path: /beegfs/work/yihuifu/dataset/ears_dealed/narrow2wide
+        fs: 16000
+        split: train
+        audio_len: 2.0
+    ear-val-16k:
+        _target_: open_universe.datasets.NoisyDataset
+        audio_path: /beegfs/work/yihuifu/dataset/ears_dealed/narrow2wide
+        fs: 16000
+        split: valid
+        audio_len: 2.0
+    ear-test-16k:
+        _target_: open_universe.datasets.NoisyDataset
+        audio_path: /beegfs/work/yihuifu/dataset/ears_dealed/narrow2wide
+        fs: 16000
+        split: valid_3spksubset
+        audio_len: null
+
+    ear-train-48k:
+        _target_: open_universe.datasets.NoisyDataset
+        audio_path: /beegfs/work/yihuifu/dataset/ears_dealed/any2full
+        fs: 48000
+        split: train
+        audio_len: 2.0
+        noisy_folder: degrade
+        clean_folder: label
+    ear-val-48k:
+        _target_: open_universe.datasets.NoisyDataset
+        audio_path: /beegfs/work/yihuifu/dataset/ears_dealed/any2full
+        fs: 48000
+        split: valid
+        audio_len: 2.0
+        noisy_folder: degrade
+        clean_folder: label
+    ear-test-48k:
+        _target_: open_universe.datasets.NoisyDataset
+        audio_path: /beegfs/work/yihuifu/dataset/ears_dealed/any2full
+        fs: 48000
+        split: valid_3spksubset
+        audio_len: null
+        noisy_folder: degrade
+        clean_folder: label
+
+    urgnetse-train-16k:
+        _target_: open_universe.datasets.NoisyDataset
+        audio_path: /beegfs/data/shared/urgent2024_challenge_data_yihuifu
+        fs: 16000
+        split: simulation_train_16k-48k_noise_rev_clip
+        audio_len: 2.0
+        noisy_folder: noisy_16k
+        clean_folder: clean_16k
+    urgnetse-val-16k:
+        _target_: open_universe.datasets.NoisyDataset
+        audio_path: /beegfs/data/shared/urgent2024_challenge_data_yihuifu
+        fs: 16000
+        split: simulation_validation_16k-48k_noise_rev_clip
+        audio_len: 2.0
+        noisy_folder: noisy_16k
+        clean_folder: clean_16k
+    urgnetse-test-16k:
+        _target_: open_universe.datasets.NoisyDataset
+        audio_path: /beegfs/data/shared/urgent2024_challenge_data_yihuifu
+        fs: 16000
+        split: simulation_validation_16k-48k_noise_rev_clip
+        audio_len: null
+        noisy_folder: noisy_16k
+        clean_folder: clean_16k
+
+    urgnetse-train-48k:
+        _target_: open_universe.datasets.NoisyDataset
+        audio_path: /beegfs/work/yihuifu/dataset/URGENT_simulation
+        fs: 48000
+        split: train
+        audio_len: 2.0
+        noisy_folder: noisy_16-48k
+        clean_folder: clean_16-48k
+    urgnetse-val-48k:
+        _target_: open_universe.datasets.NoisyDataset
+        audio_path: /beegfs/work/yihuifu/dataset/URGENT_simulation
+        fs: 48000
+        split: valid
+        audio_len: 2.0
+        noisy_folder: noisy_16-48k
+        clean_folder: clean_16-48k
+    urgnetse-test-48k:
+        _target_: open_universe.datasets.NoisyDataset
+        audio_path: /beegfs/work/yihuifu/dataset/URGENT_simulation
+        fs: 48000
+        split: valid
+        audio_len: null
+        noisy_folder: noisy_16-48k
+        clean_folder: clean_16-48k
+
+    goodix-train-16k:
+        _target_: open_universe.datasets.NoisyDataset
+        audio_path: /beegfs/data/shared/urgent2024_goodix
+        fs: 16000
+        split: simulation_train_goodix_8k-48k_noise_rev_clip
+        audio_len: 2.0
+        noisy_folder: noisy_speechlevel_-36to-16db
+        clean_folder: clean_speechlevel_-36to-16db
+
+    goodix-train-wocv-16k:
+        _target_: open_universe.datasets.NoisyDataset
+        audio_path: /beegfs/data/shared/urgent2024_goodix
+        fs: 16000
+        split: simulation_train_goodix_8k-48k_noise_rev_clip
+        audio_len: 2.0
+        noisy_folder: noisy_speechlevel_-36to-16db_wocv
+        clean_folder: clean_speechlevel_-36to-16db_wocv
+        matatsv: /beegfs/data/shared/urgent2024_goodix/train/log/meta+speechlevel.tsv
+    goodix-val-wocv-16k:
+        _target_: open_universe.datasets.NoisyDataset
+        audio_path: /beegfs/data/shared/urgent2024_goodix
+        fs: 16000
+        split: simulation_validation_goodix_8k-48k_noise_rev_clip
+        audio_len: 2.0
+        noisy_folder: noisy_speechlevel_-36to-16db_wocv
+        clean_folder: clean_speechlevel_-36to-16db_wocv
+        matatsv: /beegfs/data/shared/urgent2024_goodix/valid/log/meta+speechlevel.tsv
+    goodix-test-wocv-16k:
+        _target_: open_universe.datasets.NoisyDataset
+        audio_path: /beegfs/data/shared/urgent2024_goodix
+        fs: 16000
+        split: simulation_validation_goodix_8k-48k_noise_rev_clip
+        audio_len: null
+        noisy_folder: noisy_speechlevel_-36to-16db_wocv
+        clean_folder: clean_speechlevel_-36to-16db_wocv
+        matatsv: /beegfs/data/shared/urgent2024_goodix/valid/log/meta+speechlevel.tsv
+
+    goodix-train-wocv-16k-10p:
+        _target_: open_universe.datasets.NoisyDataset
+        audio_path: /beegfs/data/shared/urgent2024_goodix
+        fs: 16000
+        split: simulation_train_goodix_8k-48k_noise_rev_clip
+        audio_len: 2.0
+        noisy_folder: noisy_speechlevel_-36to-16db_wocv_45510
+        clean_folder: clean_speechlevel_-36to-16db_wocv_45510
+
+    urgent2025goodix-train-wocv-16k:
+        _target_: open_universe.datasets.NoisyDataset
+        audio_path: /beegfs/work_fast/data/shared/urgent2025_challenge
+        fs: 16000
+        split: simulation_train
+        audio_len: 3.5
+        noisy_folder: noisy_16k
+        clean_folder: clean_16k
+        matatsv: /beegfs/work_fast/data/shared/urgent2025_challenge/simulation_train/log/meta.tsv
+        wavid_txt: /beegfs/work_fast/data/shared/urgent2025_challenge/simulation_train/log/wavid_larger10K_longer1s
+    urgent2025goodix-validation-wocv-16k:
+        _target_: open_universe.datasets.NoisyDataset
+        audio_path: /beegfs/work_fast/data/shared/urgent2025_challenge
+        fs: 16000
+        split: simulation_validation
+        audio_len: 3.5
+        noisy_folder: noisy_16k
+        clean_folder: clean_16k
+        matatsv: /beegfs/work_fast/data/shared/urgent2025_challenge/simulation_validation/log/meta.tsv
+        wavid_txt: /beegfs/work_fast/data/shared/urgent2025_challenge/simulation_validation/log/wavid_larger10K_longer1s
+    urgent2025goodix-test-wocv-16k:
+        _target_: open_universe.datasets.NoisyDataset
+        audio_path: /beegfs/work_fast/data/shared/urgent2025_challenge
+        fs: 16000
+        split: simulation_validation
+        audio_len: null
+        noisy_folder: noisy_16k
+        clean_folder: clean_16k
+        matatsv: /beegfs/work_fast/data/shared/urgent2025_challenge/simulation_validation/log/meta.tsv
+        wavid_txt: /beegfs/work_fast/data/shared/urgent2025_challenge/simulation_validation/log/wavid_larger10K_longer1s
+
+    urgent2025goodix_withspeechlevel-train-wocv-16k:
+        _target_: open_universe.datasets.NoisyDataset
+        audio_path: /beegfs/work_fast/data/shared/urgent2025_challenge
+        fs: 16000
+        split: simulation_train
+        audio_len: 3.5
+        noisy_folder: noisy_withspeechlevel_16k
+        clean_folder: clean_withspeechlevel_16k
+        matatsv: /beegfs/work_fast/data/shared/urgent2025_challenge/simulation_train/log/meta+speechlevel.tsv
+        wavid_txt: /beegfs/work_fast/data/shared/urgent2025_challenge/simulation_train/log/wavid_withspeechlevel_larger10K_longer1s
+
+    urgent2025goodix_withspeechlevel-validation-wocv-16k:
+        _target_: open_universe.datasets.NoisyDataset
+        audio_path: /beegfs/work_fast/data/shared/urgent2025_challenge
+        fs: 16000
+        split: simulation_validation
+        audio_len: 3.5
+        noisy_folder: noisy_withspeechlevel_16k
+        clean_folder: clean_withspeechlevel_16k
+        matatsv: /beegfs/work_fast/data/shared/urgent2025_challenge/simulation_validation/log/meta+speechlevel.tsv
+        wavid_txt: /beegfs/work_fast/data/shared/urgent2025_challenge/simulation_validation/log/wavid_larger10K_longer1s
+
+    urgent2025goodix-train-wocv-16k-onthefly:
+        _target_: open_universe.datasets.NoisyDatasetOnthefly
+        fs: 16000
+        audio_len: 3.5
+        matatsv: /beegfs/work_fast/data/shared/urgent2025_challenge/simulation_train_onthefly_5times/log/meta.tsv
+        simulation_config_path: /beegfs/work/yihuifu/open-universe-freqdomain/open_universe/datasets/simulation_train.yaml

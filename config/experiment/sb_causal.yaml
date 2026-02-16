@@ -1,0 +1,15 @@
+# @package _global_
+
+# configuration to train the original Universe model on
+# 16 kHz Voicebank-DEMAND dataset
+defaults:
+  - _self_
+  # - override /datamodule: default
+  - override /datamodule: multi_fs_data
+  - override /model: sb_wholeutt_noncausal
+  - override /trainer: default
+
+trainer:
+  # for GANs, pytorch-lightning counts steps for both optimizers
+  # so that the total number of training steps should be doubled
+  max_steps: 2000000 #600000  # == 300000 actual steps

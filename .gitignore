@@ -1,0 +1,15 @@
+# experiments
+exp/
+logs/
+
+# checkpoints
+*.ckpt
+
+# tensorboard
+**/events.out.tfevents*
+**/*.ckpt
+**/checkpoints/
+
+# python
+__pycache__/
+*.pyc
