@@ -50,12 +50,14 @@ class ScoreEncoder(torch.nn.Module):
         use_antialiasing=False,
         apply_cplx_kernel=False,
         with_extra_conv_block=False,
+        gru_freq_bins=9,
     ):
         super().__init__()
 
         self.extra_conv_block = with_extra_conv_block
         self.apply_cplx_kernel = apply_cplx_kernel
         self.convblock_channel = convblock_channel
+        self.gru_freq_bins = gru_freq_bins
 
         self.ds_modules = torch.nn.ModuleList(
             [
@@ -109,7 +111,7 @@ class ScoreEncoder(torch.nn.Module):
                 )
             )
 
-        oc = convblock_channel[-1] * 9
+        oc = convblock_channel[-1] * self.gru_freq_bins
         self.seq_model = seq_model
         if seq_model == "gru":
             if apply_cplx_kernel:
@@ -218,16 +220,32 @@ class ScoreEncoder(torch.nn.Module):
                 out = out.transpose(2,3)
                 out = out.contiguous().view([B,ri,C,F,T])
             else:
-                B, C, F, T = x.shape
-                gru_input = x.clone()
-                out = x.contiguous().view([B,C*F,T])
+                # B, C, F, T = x.shape
+                # gru_input = x.clone()
+                # out = x.contiguous().view([B,C*F,T])
+                B, C, Freq_in, T = x.shape
+                x_gru = torch.nn.functional.interpolate(
+                    x,
+                    size=(self.gru_freq_bins, T),
+                    mode="bilinear",
+                    align_corners=False,
+                )
+                out = x_gru.contiguous().view([B, C * self.gru_freq_bins, T])
+
                 out = out.transpose(1,2)
                 out = self.gru(out)[0]
                 out = self.prelu1(out)
                 out = self.linear(out)
                 out = self.prelu2(out)
                 out = out.transpose(1,2)
-                out = out.contiguous().view([B,C,F,T])
+                out = out.contiguous().view([B, C, self.gru_freq_bins, T])
+                if out.shape[2] != Freq_in:
+                    out = torch.nn.functional.interpolate(
+                        out,
+                        size=(Freq_in, T),
+                        mode="bilinear",
+                        align_corners=False,
+                    )
                 # ###dp-rnn
                 # out = out + gru_input
                 # out = self.cmm(out) + out
@@ -283,8 +301,16 @@ class ScoreEncoder(torch.nn.Module):
                 out = out.transpose(2,3)
                 out = out.contiguous().view([B,ri,C,F,T])
             else:
-                B, C, F, T = x.shape
-                out = x.contiguous().view([B,C*F,T])
+                # B, C, F, T = x.shape
+                # out = x.contiguous().view([B,C*F,T])
+                B, C, Freq_in, T = x.shape
+                x_gru = torch.nn.functional.interpolate(
+                    x,
+                    size=(self.gru_freq_bins, T),
+                    mode="bilinear",
+                    align_corners=False,
+                )
+                out = x_gru.contiguous().view([B, C * self.gru_freq_bins, T])
                 out = out.transpose(1,2)
                 out, h_gru = self.gru(out, h_gru)
                 # out = self.layernorm(out)
@@ -292,7 +318,14 @@ class ScoreEncoder(torch.nn.Module):
                 out = self.linear(out)
                 out = self.prelu2(out)
                 out = out.transpose(1,2)
-                out = out.contiguous().view([B,C,F,T])
+                out = out.contiguous().view([B, C, self.gru_freq_bins, T])
+                if out.shape[2] != Freq_in:
+                    out = torch.nn.functional.interpolate(
+                        out,
+                        size=(Freq_in, T),
+                        mode="bilinear",
+                        align_corners=False,
+                    )
         else:
             raise ValueError("Values for 'seq_model' can be gru|attention")
 
@@ -432,6 +465,13 @@ class ScoreDecoder(torch.nn.Module):
                 sc = s_lin(cond, apply_cplx_multiply) if self.apply_cplx_kernel else s_lin(cond)
             else:
                 sc = None
+            if sc is not None and sc.shape[-2] != x.shape[-2]:
+                sc = torch.nn.functional.interpolate(
+                    sc,
+                    size=(x.shape[-2], sc.shape[-1]),
+                    mode="bilinear",
+                    align_corners=False,
+                )
             x, *_ = up(x, noise_cond=nc, input_cond=sc, res=res, apply_cplx_multiply=apply_cplx_multiply)
             if idx > 0 and idx < 4:
                 x = x[:, :, :x.shape[2]-1]
@@ -463,6 +503,13 @@ class ScoreDecoder(torch.nn.Module):
                 sc = s_lin(cond, apply_cplx_multiply) if self.apply_cplx_kernel else s_lin(cond)
             else:
                 sc = None
+            if sc is not None and sc.shape[-2] != x.shape[-2]:
+                sc = torch.nn.functional.interpolate(
+                    sc,
+                    size=(x.shape[-2], sc.shape[-1]),
+                    mode="bilinear",
+                    align_corners=False,
+                )
             x, *_ = up.forward_stream(x, noise_cond=nc, input_cond=sc, res=res, apply_cplx_multiply=apply_cplx_multiply)
             if idx > 0 and idx < 4:
                 x = x[:, :, :x.shape[2]-1]

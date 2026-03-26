@@ -1,13 +1,14 @@
 #!/bin/bash 
 
-#SBATCH --job-name=debug_16K_alldata
-#SBATCH --output=logs/debug_16K_alldata.%j.out
-#SBATCH --error=logs/debug_16K_alldata.%j.err
+#SBATCH --job-name=train_two_uses_16000
+#SBATCH --output=logs/train_two_uses_16000.%j.out
+#SBATCH --error=logs/train_two_uses_16000.%j.err
 #SBATCH --cpus-per-task=1 
 #SBATCH --mem=64G 
 #SBATCH --time=8-00:00:00 
 #SBATCH --gres=gpu:a100:1 
-
+#SBATCH --partition=ifn
+#SBATCH --qos=low
 
 source ~/anaconda3/etc/profile.d/conda.sh
 conda activate open-universe

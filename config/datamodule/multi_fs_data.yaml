@@ -4,7 +4,7 @@ skip_test: true   # 关键：直接跳过 test
 train:
   dataset: multifs_data_train
   dl_opts:
-      batch_size: 16
+      batch_size: 1
       shuffle: true
       drop_last: false
       same_sr_batch: true
@@ -14,7 +14,7 @@ train:
 val:
   dataset: multifs_data_validation
   dl_opts:
-    batch_size: 16
+    batch_size: 1
     shuffle: false
     drop_last: false
     same_sr_batch: true
@@ -24,7 +24,7 @@ val:
 test:
   dataset: multifs_data_test
   dl_opts:
-    batch_size: 16
+    batch_size: 1
     shuffle: false
     drop_last: false
     same_sr_batch: true

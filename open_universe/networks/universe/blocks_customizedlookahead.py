@@ -480,9 +480,21 @@ class ConvBlock(torch.nn.Module):
                 )
         # input conditioning stage
         cond_out = self.conv1(h, apply_cplx_multiply=apply_cplx_multiply, length=length)
+        # if input_cond is not None:
+        #     # if len(cond_out) == 5 and len(input_cond) == 4:
+        #     #     input_cond = input_cond.unsqueeze(1)
+        #     c = (cond_out + input_cond) * norm_factor
+        # else:
+        #     c = cond_out
+
         if input_cond is not None:
-            # if len(cond_out) == 5 and len(input_cond) == 4:
-            #     input_cond = input_cond.unsqueeze(1)
+            if input_cond.shape[-2] != cond_out.shape[-2] or input_cond.shape[-1] != cond_out.shape[-1]:
+                input_cond = F.interpolate(
+                    input_cond,
+                    size=(cond_out.shape[-2], cond_out.shape[-1]),
+                    mode="bilinear",
+                    align_corners=False,
+                )
             c = (cond_out + input_cond) * norm_factor
         else:
             c = cond_out
@@ -549,9 +561,21 @@ class ConvBlock(torch.nn.Module):
                 )
         # input conditioning stage
         cond_out = self.conv1.forward_stream(h, apply_cplx_multiply=apply_cplx_multiply, length=length)
+        # if input_cond is not None:
+        #     # if len(cond_out) == 5 and len(input_cond) == 4:
+        #     #     input_cond = input_cond.unsqueeze(1)
+        #     c = (cond_out + input_cond) * norm_factor
+        # else:
+        #     c = cond_out
+
         if input_cond is not None:
-            # if len(cond_out) == 5 and len(input_cond) == 4:
-            #     input_cond = input_cond.unsqueeze(1)
+            if input_cond.shape[-2] != cond_out.shape[-2] or input_cond.shape[-1] != cond_out.shape[-1]:
+                input_cond = F.interpolate(
+                    input_cond,
+                    size=(cond_out.shape[-2], cond_out.shape[-1]),
+                    mode="bilinear",
+                    align_corners=False,
+                )
             c = (cond_out + input_cond) * norm_factor
         else:
             c = cond_out

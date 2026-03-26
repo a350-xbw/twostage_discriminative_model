@@ -151,21 +151,8 @@ class UniverseGAN(Universe):
             sync_dist=False,
         )
 
-        self.mel_spec = torchaudio.transforms.MelSpectrogram(
-            sample_rate=16000,
-            n_mels=80,
-            n_fft=640,
-            hop_length=160,
-            center=False,
-        )
         print("guided_anisotropic", self.guided_anisotropic, "detach_cond", self.detach_cond, "inputoutput_magcompression", self.inputoutput_magcompression)
-        
-    def compute_mel_spec(self, x):
-        x = self.mel_spec(x)
-        x = x.squeeze(1)
-        norm = (x**2).sum(dim=-2, keepdim=True).mean(dim=-1, keepdim=True).sqrt()
-        x = x / norm.clamp(min=1e-5)
-        return x
+
 
     def init_losses(self, condition_model, losses, training):
         """initialize the GAN losses here"""
@@ -201,23 +188,22 @@ class UniverseGAN(Universe):
     def training_step(self, batch, batch_idx):
         opt_score = self.optimizers()
         sch_score = self.lr_schedulers()
-        has_schedulers = True
+        has_schedulers = sch_score is not None
 
-        # batch = batch[:2]
-        batch = batch[:3]
-        mix, target, target_snr = batch
-        target_snr = target_snr[:,0].unsqueeze(-1)
-        origin_wav_shape = mix.shape
+        batch = batch[:4]
+        mix, target, target_snr, fs = batch
 
-        if len(batch) == 4:
-            # in this case we have a special target for the conditioner network
-            target_original = batch[2]
+        if isinstance(fs, torch.Tensor):
+            fs = int(fs[0].item()) if fs.ndim > 0 else int(fs.item())
         else:
-            target_original = target
+            fs = int(fs)
+
+        target_snr = target_snr[:, 0].unsqueeze(-1)
+        target_original = target
 
         if getattr(self.train_kwargs, "dynamic_mixing", False):
             noise = mix - target
-            perm = torch.randperm(noise.shape[0])
+            perm = torch.randperm(noise.shape[0], device=noise.device)
             mix = target + noise[perm, ...]
 
         (mix, target, target_original), *stats = self.normalize_batch(
@@ -230,112 +216,88 @@ class UniverseGAN(Universe):
         mix = self.transform(mix)
         target = self.transform(target)
 
-        mix_cplx = self.deliver_stft(mix)
-        target_cplx = self.deliver_stft(target)
-
-        if self.inputoutput_magcompression:
-            mix_cplx = self.spec_fwd(mix_cplx)
+        # unified STFT path: always use wrapper STFT
+        mix_cplx = self.condition_model.wav_to_spec(mix, fs)       # [B,2,1,F,T]
+        target_cplx = self.condition_model.wav_to_spec(target, fs) # [B,2,1,F,T]
 
         _, time = self.sample_sigma(mix, self.train_kwargs.time_sampling, 0.0, 1.0)
 
+        z_cplx = torch.randn_like(
+            torch.complex(mix_cplx[:, 0], mix_cplx[:, 1]),
+            device=mix_cplx.device,
+        )
+        z_cplx = torch.stack([z_cplx.real, z_cplx.imag], 1)  # [B,2,1,F,T]
 
-        # z = torch.randn(mix.shape, dtype=mix.dtype, device=mix.device)
-        # z_cplx = self.deliver_stft(z)
-        # z = self.clampoutput(z, pad_left, pad_right)
-        z_cplx = torch.randn_like(torch.complex(mix_cplx[:,0], mix_cplx[:,1]), device=mix_cplx.device)
-        z_cplx = torch.stack([z_cplx.real, z_cplx.imag], 1)
-
-        # run computations
-        cond, y_cond_cplx, h, mask_mag = self.condition_model(mix_cplx)
+        # conditioning
+        cond, y_cond_cplx, h, mask_mag = self.condition_model(mix, fs)  # [B,2,1,F,T]
 
         if self.inputoutput_magcompression:
             y_cond_cplx = self.spec_back(y_cond_cplx)
 
-        y_cond = self.deliver_istft(y_cond_cplx)
+        y_cond = self.condition_model.spec_to_wav(y_cond_cplx, fs)
         y_cond = self.clampoutput(y_cond, pad_left, pad_right)
         y_cond = y_cond.unsqueeze(1)
 
+        min_len_cond = min(y_cond.shape[-1], target_original.shape[-1])
+        y_cond = y_cond[..., :min_len_cond]
+        
         if self.detach_cond:
             cond = [c.detach() for c in cond]
 
-        ################ original SB
-        mean_,_,_,_,_ = self._mean(y_cond_cplx, mix_cplx, time)
+        # original SB mean/std path
+        mean_, _, _, _, _ = self._mean(y_cond_cplx, mix_cplx, time)
         std_ = self._std(time)
-        ################
-        ################ 1dim or 257dim learnable wx,wy and sigma
-        # mean_ = torch.nn.functional.sigmoid(self.learnable_weightx[None, None, None,:, None]) * y_cond_cplx + torch.nn.functional.sigmoid(self.learnable_weighty[None, None, None,:, None]) * mix_cplx
-        # std_ = torch.nn.functional.sigmoid(self.learnable_sigma)
-        ################
-        ################ learn wx,wy and sigma from noisy and condout 1dim
-        # B,_,_,_,T = mix_cplx.shape
-        # learnable_weightx_weighty_sigma_out = torch.nn.functional.sigmoid(self.learnable_weightx_weighty_sigma(torch.cat([mix_cplx.reshape(B,-1,T).transpose(-2,-1), y_cond_cplx.reshape(B,-1,T).transpose(-2,-1)], -1))).transpose(-2,-1) # B,F,T
-        # learnable_weightx, learnable_weighty, std_ = torch.split(learnable_weightx_weighty_sigma_out, 1, -2)
-        # learnable_weightx, learnable_weighty, std_ = learnable_weightx.squeeze(1), learnable_weighty.squeeze(1), std_.squeeze(1)
-        # mean_ = torch.nn.functional.sigmoid(learnable_weightx[:, None, None, None, :,]) * y_cond_cplx + torch.nn.functional.sigmoid(learnable_weighty[:, None, None, None, :,]) * mix_cplx
-        ################
-        ################ learn wx,wy and sigma from noisy and condout 257dim
-        # B,_,_,Freq,T = mix_cplx.shape
-        # learnable_weightx_weighty_sigma_out = torch.nn.functional.sigmoid(self.learnable_weightx_weighty_sigma(torch.cat([mix_cplx.reshape(B,-1,T).transpose(-2,-1), y_cond_cplx.reshape(B,-1,T).transpose(-2,-1)], -1))).transpose(-2,-1) # B,F,T
-        # learnable_weightx, learnable_weighty, std_ = torch.split(learnable_weightx_weighty_sigma_out, Freq, -2)
-        # mean_ = torch.nn.functional.sigmoid(learnable_weightx[:, None, None, :, :,]) * y_cond_cplx + torch.nn.functional.sigmoid(learnable_weighty[:, None, None, :, :,]) * mix_cplx
-        ################
-        ################ learn wx,wy from noisy and condout 257dim snrnet
-        # B,_,_,Freq,T = mix_cplx.shape
-        # learnable_weightx_weighty_out = self.snrnet(y_cond_cplx, mix_cplx, z_cplx)
-        # learnable_weightx, learnable_weighty, learnable_sigma = torch.split(learnable_weightx_weighty_out, Freq, -2) # learnable_sigma
-        # mean_ = learnable_weightx[:, None, None, :, :,] * y_cond_cplx + learnable_weighty[:, None, None, :, :,] * mix_cplx
-        # std_ = learnable_sigma
-        ################
 
-        ################ original SB
         y_cond_cplx_t = mean_ + std_[:, None, None, None, None] * z_cplx
-        ################
-        ################ 1dim or 257dim learnable wx,wy and sigma
-        # y_cond_cplx_t = mean_ + std_[None, None, None,:, None] * z_cplx
-        ################
-        ################ learn wx,wy and sigma from noisy and condout 1dim
-        # y_cond_cplx_t = mean_ + std_[:, None, None, None, :,] * z_cplx
-        ################
-        ################ learn wx,wy and sigma from noisy and condout 257dim
-        # y_cond_cplx_t = mean_ + std_[:, None, None, :, :,] * z_cplx
-        ################
-        ################ learn wx,wy from noisy and condout 257dim snrnet
-        # y_cond_cplx_t = mean_ + std_[:, None, None, :, :,] * z_cplx
-        
-        ################ original SB
-        # score_y_cond_cplx = self.score_model(y_cond_cplx_t, std_* torch.ones(y_cond_cplx.shape[0], device=y_cond_cplx.device), cond)
 
-        # with torch.set_grad_enabled(False):
-        #     score_y_cond_cplx = self.score_model(y_cond_cplx_t, std_* torch.ones(y_cond_cplx.shape[0], device=y_cond_cplx.device), cond)
-        #     mean_2,_,_,_,_ = self._mean(score_y_cond_cplx, mix_cplx, time/2)
-        #     std_2 = self._std(time/2)
-        #     y_cond_cplx_t2 = mean_2 + std_2[:, None, None, None, None] * z_cplx
-        # with torch.set_grad_enabled(True):
-        #     score_y_cond_cplx = self.score_model(y_cond_cplx_t2, std_2* torch.ones(y_cond_cplx.shape[0], device=y_cond_cplx.device), cond)
-        ################
-        ################ 1dim or 257dim learnable wx,wy and sigma / learn wx,wy and sigma from noisy and condout
-        score_y_cond_cplx = self.score_model(y_cond_cplx, std_, cond) #h=h
-        # score_y_cond_cplx = self.score_model(y_cond_cplx_t, self.learnable_nc, cond)
-        ################
+        # score model
+        score_y_cond_cplx = self.score_model(y_cond_cplx, std_, cond)
+        y_cond_score_cplx = score_y_cond_cplx  # [B,2,1,F,T]
 
-        y_cond_score_cplx = score_y_cond_cplx
-        
-        y_cond_score = self.deliver_istft(y_cond_score_cplx)
+        # -------- fix F mismatch before iSTFT / Braun --------
+        expected_F = mix_cplx.shape[-2]
+        current_F = y_cond_score_cplx.shape[-2]
+
+        if current_F != expected_F:
+            spec_4d = y_cond_score_cplx.squeeze(2)  # [B,2,F,T]
+            spec_4d = torch.nn.functional.interpolate(
+                spec_4d,
+                size=(expected_F, spec_4d.shape[-1]),
+                mode="bilinear",
+                align_corners=False,
+            )
+            y_cond_score_cplx = spec_4d.unsqueeze(2)  # [B,2,1,F,T]
+
+        y_cond_score = self.condition_model.spec_to_wav(y_cond_score_cplx, fs)
         y_cond_score = self.clampoutput(y_cond_score, pad_left, pad_right)
         y_cond_score = y_cond_score.unsqueeze(1)
+
+        min_len = min(y_cond_score.shape[-1], target_original.shape[-1])
+        y_cond_score = y_cond_score[..., :min_len]
+        target_original = target_original[..., :min_len]
 
         # Generator optimization
         opt_score.zero_grad()
 
-        # 6. Braun loss
-        loss_braun_condout = self.loss_braun(torch.complex(y_cond_cplx[:,0].squeeze(1),y_cond_cplx[:,1].squeeze(1)).to(mix.device), torch.complex(target_cplx[:,0].squeeze(1),target_cplx[:,1].squeeze(1)).to(mix.device))
-        loss_braun_condscoreout = self.loss_braun(torch.complex(y_cond_score_cplx[:,0].squeeze(1),y_cond_score_cplx[:,1].squeeze(1)).to(mix.device), torch.complex(target_cplx[:,0].squeeze(1),target_cplx[:,1].squeeze(1)).to(mix.device))
+        pred_cond = torch.complex(
+            y_cond_cplx[:, 0].squeeze(1),
+            y_cond_cplx[:, 1].squeeze(1),
+        ).to(mix.device)
 
-        # loss_sisnr_scoreout = self.loss_sisnr(y_cond_score, target_original) * -1.0 * 0.01
-        loss_timel1_condscoreout = F.l1_loss(y_cond_score, target_original)# * 100
-        # loss_snr = F.l1_loss(snr_esti, target_snr)
+        pred_score = torch.complex(
+            y_cond_score_cplx[:, 0].squeeze(1),
+            y_cond_score_cplx[:, 1].squeeze(1),
+        ).to(mix.device)
 
-        
+        tgt_spec = torch.complex(
+            target_cplx[:, 0].squeeze(1),
+            target_cplx[:, 1].squeeze(1),
+        ).to(mix.device)
+
+        loss_braun_condout = self.loss_braun(pred_cond, tgt_spec)
+        loss_braun_condscoreout = self.loss_braun(pred_score, tgt_spec)
+        loss_timel1_condscoreout = F.l1_loss(y_cond_score, target_original)
+
         loss_gen = loss_braun_condout + loss_braun_condscoreout + loss_timel1_condscoreout
 
         self.manual_backward(loss_gen)
@@ -343,21 +305,17 @@ class UniverseGAN(Universe):
         grad_norm_score = torch.nn.utils.clip_grad_norm_(
             self.get_score_model().parameters(), self.grad_clip_vals.score
         )
-
         grad_norm_cond = torch.nn.utils.clip_grad_norm_(
             self.condition_model.parameters(), self.grad_clip_vals.cond
         )
 
-        # grad_norm_snrnet = torch.nn.utils.clip_grad_norm_(
-        #     self.snrnet.parameters(), self.grad_clip_vals.cond
-        # )
         opt_score.step()
+
         if self.ema is not None:
             self.ema.update(self.model_parameters())
+
         if has_schedulers:
             self.step_schedulers(sch_score)
-
-       
 
         self.log(
             "train/loss_braun_condscoreout",
@@ -381,16 +339,13 @@ class UniverseGAN(Universe):
             **self.log_kwargs,
         )
 
-       
         self.log("grad/score", grad_norm_score, **self.log_kwargs)
         self.log("grad/cond", grad_norm_cond, **self.log_kwargs)
-        # self.log("grad/snrnet", grad_norm_snrnet, **self.log_kwargs)
-       
-                    
+
         if torch.isnan(loss_gen):
             print(
-                f"Found NaN!! Please investigate. {loss_timel1_condscoreout=} "
-                f"{loss_braun_condout=}"
+                f"Found NaN!! Please investigate. "
+                f"{loss_timel1_condscoreout=} {loss_braun_condout=}"
             )
             breakpoint()
 
