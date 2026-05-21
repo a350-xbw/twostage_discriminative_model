@@ -1,6 +1,7 @@
 # experiments
 exp/
 logs/
+enhance/
 
 # checkpoints
 *.ckpt

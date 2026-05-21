@@ -6,7 +6,8 @@ defaults:
   - _self_
   # - override /datamodule: default
   - override /datamodule: multi_fs_data
-  - override /model: uses_model
+  # - override /model: uses_model
+  - override /model: sb_wholeutt_noncausal
   - override /trainer: default
 
 trainer:

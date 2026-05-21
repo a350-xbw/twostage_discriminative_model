@@ -26,6 +26,7 @@ from pathlib import Path
 import os
 
 import torch
+import soundfile as sf
 import torchaudio
 from tqdm import tqdm
 
@@ -151,6 +152,17 @@ if __name__ == "__main__":
         type=bool,
         default=False,
         help='')
+    parser.add_argument(
+        "--save-at-model-fs",
+        action="store_true",
+        help="Save enhanced audio at model sampling rate instead of resampling back to original sampling rate.",
+    )
+    parser.add_argument(
+        "--fs",
+        type=int,
+        default=None,
+        help="Only enhance files whose original sampling rate equals this value. If None, enhance all files.",
+    )
 
     # do a partial parsing to know what model to get
     requires_help = handle_help()
@@ -229,7 +241,16 @@ if __name__ == "__main__":
                 output_path = args.output
         # if os.path.exists(output_path):
         #     continue
-        audio, fs = torchaudio.load(path)
+        # audio, fs = torchaudio.load(path)
+        # audio, fs = torchaudio.load(str(path))
+        audio_np, fs = sf.read(str(path), always_2d=True)
+
+        # soundfile: [T, C] -> torch/torchaudio: [C, T]
+        audio = torch.from_numpy(audio_np.T).float()    
+
+        if args.fs is not None and fs != args.fs:
+            print(f"[Skip fs] {path}: original fs={fs}, requested fs={args.fs}")
+            continue
 
         audio = audio.to(device)
 
@@ -239,8 +260,14 @@ if __name__ == "__main__":
             # wavtime += wavt
             # condtime += condt
             # scoretime += scoret
-            enh = resample(enh, model.fs, fs)
-
-        torchaudio.save(output_path, enh.cpu(), fs)
+            if args.save_at_model_fs:
+                save_fs = model.fs
+            else:
+                enh = resample(enh, model.fs, fs)
+                save_fs = fs
+        # torchaudio.save(output_path, enh.cpu(), fs)
+        # torchaudio.save(str(output_path), enh.cpu(), save_fs)
+        enh_np = enh.detach().cpu().numpy().T
+        sf.write(str(output_path), enh_np, save_fs)
         # print(xxx.shape)
     # print(wavtime, condtime, scoretime, condtime/wavtime, scoretime/wavtime)

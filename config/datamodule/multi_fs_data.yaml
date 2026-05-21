@@ -4,31 +4,31 @@ skip_test: true   # 关键：直接跳过 test
 train:
   dataset: multifs_data_train
   dl_opts:
-      batch_size: 1
+      batch_size: 8
       shuffle: true
       drop_last: false
       same_sr_batch: true
-      only_fs: 16000
+      only_fs: null
       sampler_seed: 0
 
 val:
   dataset: multifs_data_validation
   dl_opts:
-    batch_size: 1
+    batch_size: 8
     shuffle: false
     drop_last: false
     same_sr_batch: true
-    only_fs: 16000
+    only_fs: null
     sampler_seed: 0
 
 test:
   dataset: multifs_data_test
   dl_opts:
-    batch_size: 1
+    batch_size: 8
     shuffle: false
     drop_last: false
     same_sr_batch: true
-    only_fs: 16000
+    only_fs: null
     sampler_seed: 0
 
 datasets:
@@ -41,6 +41,7 @@ datasets:
     require_clean: true
     verify_sr: true
     mono_mixdown: false
+    fs_target: 48000
 
   multifs_data_validation:
     _target_: open_universe.datasets.NoisyDatasetFromMetaTSV
@@ -51,6 +52,7 @@ datasets:
     require_clean: true
     verify_sr: true
     mono_mixdown: false
+    fs_target: 48000
 
   multifs_data_test:
     _target_: open_universe.datasets.NoisyDatasetFromMetaTSV
@@ -61,3 +63,4 @@ datasets:
     require_clean: true
     verify_sr: true
     mono_mixdown: false
+    fs_target: 48000

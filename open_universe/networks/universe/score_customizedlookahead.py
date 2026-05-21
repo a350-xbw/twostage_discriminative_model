@@ -542,6 +542,7 @@ class ScoreNetwork(torch.nn.Module):
         decoder_apply_cplx_multiply=False,
         time_embedding=None,
         noise_cond_dim=512,
+        bottleneck_freq_bins=25,
     ):
         super().__init__()
         input_conv_kernel_size = ast.literal_eval(input_conv_kernel_size)
@@ -598,6 +599,7 @@ class ScoreNetwork(torch.nn.Module):
             use_antialiasing=False,
             apply_cplx_kernel=encoder_apply_cplx_kernel,
             noise_cond_dim=noise_cond_dim,
+            gru_freq_bins=bottleneck_freq_bins,
         )
         self.decoder = ScoreDecoder(
             convblock_channel[::-1],
@@ -655,7 +657,24 @@ class ScoreNetwork(torch.nn.Module):
         s = self.output_conv(s, apply_cplx_multiply=self.decoder_apply_cplx_multiply)
         if not self.encoder_apply_cplx_kernel:
             s = s.unsqueeze(2) # [B, 2, 1, F, T]
-        s = s[:,:,:,3:]
+
+        # Remove the +3 frequency padding and force output back to input STFT size.
+        # For 48 kHz with n_fft=1536, input_mag should be [B, 1, 769, T].
+        # s = s[:, :, :, 3:]
+        # s = s[:, :, :, :input_mag.shape[-2], :input_mag.shape[-1]]
+        s = s[:, :, :, 3:]
+
+        target_f = input_mag.shape[-2]
+        target_t = input_mag.shape[-1]
+
+        pad_f = max(0, target_f - s.shape[-2])
+        pad_t = max(0, target_t - s.shape[-1])
+
+        if pad_f > 0 or pad_t > 0:
+            s = torch.nn.functional.pad(s, (0, pad_t, 0, pad_f))
+
+        s = s[:, :, :, :target_f, :target_t]
+
         return s
 
     def forward_stream(self, x, sigma, cond, h_gru):

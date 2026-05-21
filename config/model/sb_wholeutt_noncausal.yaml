@@ -1,7 +1,6 @@
 # configuration for Universe++ network with HiFi-GAN loss
 _target_: open_universe.networks.universe.UniverseGAN_sb
-
-fs: 16000
+fs: 48000
 
 normalization_norm: 2
 normalization_kwargs:
@@ -12,18 +11,19 @@ edm:
   noise: 0.25
 
 stft_kwargs:
-  n_fft: 512
-  hop_length: 128
-  win_length: 512
+  n_fft: 1536
+  hop_length: 384
+  win_length: 1536
 
 score_model:
   _target_: open_universe.networks.universe.ScoreNetwork_customizedlookahead
+  bottleneck_freq_bins: 17
   input_conv_channel: 8
-  input_conv_kernel_size: (4,5)
+  input_conv_kernel_size: (12,5) #(4,5)
   input_conv_stride: (2,1)
   input_conv_timepadding: (2,2)
   output_conv_timepadding: (2,2)
-  convblock_kernel_size: (4,3)
+  convblock_kernel_size: (12,3) #(4,3)
   convblock_stride: (2,1)
   convblock_channel: [16,32,64,64]
   encoder_convblock_timepadding: ((1,1),(1,1),(1,1),(1,1))
@@ -43,12 +43,13 @@ score_model:
 
 condition_model:
   _target_: open_universe.networks.universe.ConditionerNetwork_customizedlookahead
+  bottleneck_freq_bins: 17
   input_conv_channel: 8
-  input_conv_kernel_size: (4,5)
+  input_conv_kernel_size: (12,5) #(4,5)
   input_conv_stride: (2,1)
   input_conv_timepadding: (2,2)
   output_conv_timepadding: (2,2)
-  convblock_kernel_size: (4,3)
+  convblock_kernel_size: (12,3) #(4,3)
   convblock_stride: (2,1)
   convblock_channel: [16,32,64,64]
   encoder_convblock_timepadding: ((1,1),(1,1),(1,1),(1,1))
@@ -64,6 +65,8 @@ condition_model:
   encoder_apply_cplx_multiply: False
   decoder_apply_cplx_kernel: False
   decoder_apply_cplx_multiply: False
+
+  debug_print_shapes: true
 
 diffusion:
   schedule: geometric

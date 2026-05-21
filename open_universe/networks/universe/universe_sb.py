@@ -70,24 +70,11 @@ class Universe(pl.LightningModule):
         detach_cond=False,
         edm=None,
         guided_anisotropic=False,
-        inputoutput_magcompression=False,
-        mel_n_mels=80,
-        mel_win_ms=40.0,
-        mel_hop_ms=10.0,
-        mel_f_min=0.0,
-        mel_f_max=None,
-        mel_center=False
+        inputoutput_magcompression=False
     ):
         # init superclass
         super().__init__()
         self.save_hyperparameters()
-        
-        self.mel_n_mels = int(mel_n_mels)
-        self.mel_win_ms = float(mel_win_ms)
-        self.mel_hop_ms = float(mel_hop_ms)
-        self.mel_f_min = float(mel_f_min)
-        self.mel_f_max = mel_f_max
-        self.mel_center = bool(mel_center)
 
         self.fs = fs
         self.normalization_norm = normalization_norm
@@ -178,7 +165,7 @@ class Universe(pl.LightningModule):
         # self.learnable_sigma = torch.nn.Parameter(torch.randn(257))  # 可学习参数3
         # self.learnable_weightx_weighty_sigma = torch.nn.Linear(257*2*2, 3*257)
         # self.learnable_nc = torch.nn.ParameterList([torch.nn.Parameter(torch.randn(1, 16)), torch.nn.Parameter(torch.randn(1, 32)), torch.nn.Parameter(torch.randn(1, 64)), torch.nn.Parameter(torch.randn(1, 128)), torch.nn.Parameter(torch.randn(1, 128)), torch.nn.Parameter(torch.randn(1, 128)), torch.nn.Parameter(torch.randn(1, 128)), torch.nn.Parameter(torch.randn(1, 64)), torch.nn.Parameter(torch.randn(1, 32)), torch.nn.Parameter(torch.randn(1, 16))])
-     
+        
 
     def padinput(self, x):
         pad_tot = self.stft_kwargs.win_length - self.stft_kwargs.hop_length
@@ -190,33 +177,6 @@ class Universe(pl.LightningModule):
             pad = 0
         x = torch.nn.functional.pad(x,(pad_left, pad + pad_right))
         return x, pad_left, pad + pad_right
-
-    def compute_mel_spec(self, x, fs):
-        if isinstance(fs, torch.Tensor):
-            fs = int(fs[0].item()) if fs.ndim > 0 else int(fs.item())
-        else:
-            fs = int(fs)
-
-        n_fft = max(16, int(round(fs * self.mel_win_ms / 1000.0)))
-        hop_length = max(1, int(round(fs * self.mel_hop_ms / 1000.0)))
-        f_max = float(fs / 2.0) if self.mel_f_max is None else float(self.mel_f_max)
-
-        mel_spec = torchaudio.transforms.MelSpectrogram(
-            sample_rate=fs,
-            n_fft=n_fft,
-            hop_length=hop_length,
-            win_length=n_fft,
-            n_mels=self.mel_n_mels,
-            f_min=self.mel_f_min,
-            f_max=f_max,
-            center=self.mel_center,
-        ).to(x.device)
-
-        x = mel_spec(x)
-        x = x.squeeze(1)
-        norm = (x**2).sum(dim=-2, keepdim=True).mean(dim=-1, keepdim=True).sqrt()
-        x = x / norm.clamp(min=1e-5)
-        return x
     
     def clampoutput(self, x, pad_left, pad_right):
         return x[..., pad_left:-pad_right]
@@ -369,7 +329,6 @@ class Universe(pl.LightningModule):
     def enhance(
         self,
         mix,
-        fs=None,
         n_steps: Optional[int] = None,
         n_breaksteps: Optional[int] = None,
         target: Optional[torch.Tensor] = None,
@@ -383,13 +342,6 @@ class Universe(pl.LightningModule):
         postprocessing: Optional[bool] = False,
         warm_start: Optional[int] = None
     ) -> torch.Tensor:
-
-        if fs is None:
-            fs = self.fs
-        if isinstance(fs, torch.Tensor):
-            fs = int(fs[0].item()) if fs.ndim > 0 else int(fs.item())
-        else:
-            fs = int(fs)
 
         if n_steps is None:
             n_steps = self.diff_kwargs.n_steps
@@ -428,11 +380,13 @@ class Universe(pl.LightningModule):
             self.transform(target)
 
         
-        mix_cplx = self.condition_model.wav_to_spec(mix, fs)
-
+        mix_cplx = self.deliver_stft(mix)
+        if target is not None:
+            target_cplx = self.deliver_stft(target)
         if self.inputoutput_magcompression:
             mix_cplx = self.spec_fwd(mix_cplx)
         z_origin = torch.randn(mix.shape, dtype=mix.dtype).to(mix.device)
+        z_cplx_origin = self.deliver_stft(z_origin)
 
         def score_wrapper(x, s, cond): # h
             score = self.score_model(x, s, cond) #h=h
@@ -447,7 +401,7 @@ class Universe(pl.LightningModule):
 
         # conditioning
         starttime = timecount.time()
-        cond, aux_signal_cplx, h, mask_mag = self.condition_model(mix, fs)
+        cond, aux_signal_cplx, h, mask_mag = self.condition_model(mix_cplx)
         if self.inputoutput_magcompression:
             aux_signal_cplx = self.spec_back(aux_signal_cplx)
         endtime = timecount.time()
@@ -625,8 +579,7 @@ class Universe(pl.LightningModule):
                 # normfactor = x.abs().max()
                 # x = x/normfactor
                 # x_cplx = self.deliver_stft(x)
-                x_wav_pp = self.condition_model.spec_to_wav(self.transform(x_cplx, inv=True), fs)
-                _, x_cplx, _, _ = self.condition_model(x_wav_pp.unsqueeze(1), fs)
+                _, x_cplx, _, _ = self.condition_model(x_cplx)
                 # x_cplx[:,:,:,0]=0.0
             if self.signal_decoupling_layer:
                 x_cplx = self.signal_decoupling_layer(aux_signal_cplx, x_cplx)
@@ -634,7 +587,7 @@ class Universe(pl.LightningModule):
         # inverse transform
         x_cplx = self.transform(x_cplx, inv=True)
 
-        x = self.condition_model.spec_to_wav(x_cplx, fs)
+        x = self.deliver_istft(x_cplx)
         # if postprocessing:
         #     x = x*normfactor
 
@@ -661,10 +614,8 @@ class Universe(pl.LightningModule):
                 x = utils.signal_median(x)
             else:
                 raise NotImplementedError()
-        wavtime = mix.shape[-1]/16000
-        # 对齐长度
-        x = x[..., :mix_len]
-        return x #, wavtime, condtime, scoretime
+        wavtime = mix.shape[-1] / self.fs
+        return x#, wavtime, condtime, scoretime
 
 
     def enhance_stream(
@@ -939,35 +890,34 @@ class Universe(pl.LightningModule):
         self,
         mix,
         target,
-        fs,
         train=True,
         time_sampling="time_uniform",
         t_min=0.0,
         t_max=1.0,
         rng=None,
     ):
-        mix, pad_left, pad_right = self.padinput(mix)
-        target, *_ = self.padinput(target)
+        mix_trans = self.transform(mix)
+        tgt_trans = self.transform(target)
+        mix_trans, pad_left, pad_right = self.padinput(mix_trans)
+        tgt_trans, *_ = self.padinput(tgt_trans)
 
-        mix_cplx = self.condition_model.wav_to_spec(mix, fs)
-        # target_cplx = self.deliver_stft(tgt_trans)
-        target_cond_cplx = self.condition_model.wav_to_spec(target, fs)
+        mix_cplx = self.deliver_stft(mix_trans)
+        target_cplx = self.deliver_stft(tgt_trans)
+        if self.inputoutput_magcompression:
+            mix_cplx = self.spec_fwd(mix_cplx)
 
-        # if self.inputoutput_magcompression:
-        #     mix_cplx = self.spec_fwd(mix_cplx)
+        if self.with_noise_target:
+            noise = mix - target
+            target_aux = torch.cat((target, noise), dim=1)
+            target_aux_trans = torch.cat((tgt_trans, self.transform(noise)), dim=1)
+        else:
+            target_aux = target
+            target_aux_trans = tgt_trans
 
-        # if self.with_noise_target:
-        #     noise = mix - target
-        #     target_aux = torch.cat((target, noise), dim=1)
-        #     target_aux_trans = torch.cat((tgt_trans, self.transform(noise)), dim=1)
-        # else:
-        #     target_aux = target
-        #     target_aux_trans = tgt_trans
-
-        _, time = self.sample_sigma(mix, time_sampling, t_min, t_max, rng=rng)
+        _, time = self.sample_sigma(mix_trans, time_sampling, t_min, t_max, rng=rng)
 
         # run computations
-        cond, y_cond_cplx, _, mask_mag = self.condition_model(mix, fs)
+        cond, y_cond_cplx, _, mask_mag = self.condition_model(mix_cplx)
 
         if self.detach_cond:
             cond = [c.detach() for c in cond]
@@ -991,19 +941,15 @@ class Universe(pl.LightningModule):
         # y_cond_score = self.clampoutput(y_cond_score, pad_left, pad_right)
         # y_cond_score = y_cond_score.unsqueeze(1)
 
-        pred_spec = torch.complex(y_cond_cplx[:, 0].squeeze(1), y_cond_cplx[:, 1].squeeze(1)).to(mix.device)
-
-        tgt_spec = torch.complex(target_cond_cplx[:, 0].squeeze(1), target_cond_cplx[:, 1].squeeze(1)).to(mix.device)
 
         # compute losses
-        loss_braun_condout = self.loss_braun(pred_spec, tgt_spec)
-        # loss_braun_condout = self.loss_braun(torch.complex(y_cond_cplx[:,0].squeeze(1),y_cond_cplx[:,1].squeeze(1)).to(mix.device), torch.complex(target_cplx[:,0].squeeze(1),target_cplx[:,1].squeeze(1)).to(mix.device))
+        loss_braun_condout = self.loss_braun(torch.complex(y_cond_cplx[:,0].squeeze(1),y_cond_cplx[:,1].squeeze(1)).to(mix.device), torch.complex(target_cplx[:,0].squeeze(1),target_cplx[:,1].squeeze(1)).to(mix.device))
         # loss_braun_condscoreout = self.loss_braun(torch.complex(y_cond_score_cplx[:,0].squeeze(1),y_cond_score_cplx[:,1].squeeze(1)).to(mix.device), torch.complex(target_cplx[:,0].squeeze(1),target_cplx[:,1].squeeze(1)).to(mix.device))
         # loss_timel1_condscoreout = torch.nn.functional.l1_loss(y_cond_score, target)
 
         if train:
             if self.losses_kwargs.weights.latent > 0.0 and h_est is not None:
-                mel_target = self.compute_mel_spec(target_aux, fs)
+                mel_target = self.condition_model.input_mel.compute_mel_spec(target_aux)
                 mel_target = mel_target / torch.linalg.norm(
                     mel_target, dim=(-2, -1), keepdim=True
                 ).clamp(min=1e-5)
@@ -1036,13 +982,8 @@ class Universe(pl.LightningModule):
             return loss_braun_condout#, loss_braun_condscoreout, loss_timel1_condscoreout
 
     def training_step(self, batch, batch_idx):
-        batch = batch[:4]
-        mix, target, target_snr, fs = batch
-
-        if isinstance(fs, torch.Tensor):
-            fs = int(fs[0].item()) if fs.ndim > 0 else int(fs.item())
-        else:
-            fs = int(fs)
+        batch = batch[:2]
+        mix, target = batch
 
         if getattr(self.train_kwargs, "dynamic_mixing", False):
             noise = mix - target
@@ -1054,7 +995,7 @@ class Universe(pl.LightningModule):
         )
 
         loss, l_score, l_signal, l_latent = self.compute_losses(
-            mix, target, fs, train=True, time_sampling=self.train_kwargs.time_sampling
+            mix, target, train=True, time_sampling=self.train_kwargs.time_sampling
         )
 
         # every 10 steps, we log stuff
@@ -1103,49 +1044,66 @@ class Universe(pl.LightningModule):
         self.rng.manual_seed(682479040)
 
     def validation_step(self, batch, batch_idx, dataset_i=0):
-        batch = batch[:4]
-        mix, target, target_snr, fs = batch
+        pass 
+        batch = batch[:2]
 
-        if isinstance(fs, torch.Tensor):
-            fs = int(fs[0].item()) if fs.ndim > 0 else int(fs.item())
-        else:
-            fs = int(fs)
-
-        batch_scaled, *stats = self.normalize_batch((mix, target), norm=self.normalization_norm)
+        batch_scaled, *stats = self.normalize_batch(batch, norm=self.normalization_norm)
         mix, target = batch_scaled
         batch_size = mix.shape[0]
 
+        # tb = torch.linspace(0.0, 1.0, self.val_kwargs.n_bins + 1, device=mix.device)
+        # bin_scores = []
+        # for i in range(self.val_kwargs.n_bins):
+        #     ls = self.compute_losses(
+        #         mix,
+        #         target,
+        #         train=False,
+        #         time_sampling="time_uniform",  # always sample uniformly for validation
+        #         t_min=tb[i],
+        #         t_max=tb[i + 1],
+        #         rng=self.rng,
+        #     )
+        #     bin_scores.append(ls)
+        # self.val_score_bins = tb
+        # self.val_score_values = torch.tensor(bin_scores, device=mix.device)
+        # l_score = torch.mean(self.val_score_values)
+
+        # # compute the cumulative distribution
+        # # manual cumsum to be deterministic
+        # v = self.val_score_values.clamp(min=5e-4)
+        # pr_cum = v.new_zeros(v.shape[0] + 1)
+        # for idx, p in enumerate(v):
+        #     pr_cum[idx + 1] = pr_cum[idx] + p
+        # pr_cum = pr_cum / pr_cum[-1]
+        # pr_cum[-1] = 1.0 + 1e-5  # to include the last bound
+        # self.pr_cum = pr_cum
+
         loss_braun_condout = self.compute_losses(
-            mix,
-            target,
-            fs,
-            train=False
-        )
+                mix,
+                target,
+                train=False
+            )
 
         self.log(
-            "val/loss_braun_condout",
-            loss_braun_condout,
-            on_epoch=True,
-            sync_dist=True,
-            batch_size=batch_size,
+            "val/loss_braun_condout", loss_braun_condout, on_epoch=True, sync_dist=True, batch_size=batch_size
         )
+        # self.log(
+        #     "val/loss_braun_condscoreout", loss_braun_condscoreout, on_epoch=True, sync_dist=True, batch_size=batch_size
+        # )
+        # self.log(
+        #     "val/loss_timel1_condscoreout", loss_timel1_condscoreout, on_epoch=True, sync_dist=True, batch_size=batch_size
+        # )
 
         # validation separation losses
         if (
             self.trainer.testing
             or self.n_batches_est_done < self.val_kwargs.max_enh_batches
         ):
-            mix, target, target_snr, fs = batch
-
-            if isinstance(fs, torch.Tensor):
-                fs = int(fs[0].item()) if fs.ndim > 0 else int(fs.item())
-            else:
-                fs = int(fs)
-
+            # use unscaled batch since the normalization is in the enhancement part
+            mix, target = batch
             self.n_batches_est_done += 1
-            est = self.enhance(mix, fs=fs, rng=self.rng)
+            est = self.enhance(mix, rng=self.rng)
             est = est.unsqueeze(1)
-
             # Save some samples to tensorboard (only in the main process)
             if self.n_tb_samples_saved < self.num_tb_samples:
                 num_save = min(
@@ -1155,46 +1113,45 @@ class Universe(pl.LightningModule):
                     sample_id = f"{self.global_rank}_{self.n_tb_samples_saved}"
 
                     mix_ = mix[idx] * 0.95 / torch.max(torch.abs(mix[idx]))
-                    mix_loud = torchaudio.functional.loudness(mix[idx], fs)
+                    mix_loud = torchaudio.functional.loudness(mix[idx], self.fs)
 
                     if not self.first_val_done:
+                        # save mix the first time
                         self.logger.experiment.add_audio(
                             f"mix/{sample_id}",
                             mix_.cpu(),
                             global_step=self.global_step,
-                            sample_rate=fs,
+                            sample_rate=self.fs,
                         )
 
-                        tgt_loud = torchaudio.functional.loudness(target[idx], fs)
+                        # save target the first time, adjust to have same loudness
+                        tgt_loud = torchaudio.functional.loudness(target[idx], self.fs)
                         tgt_gain = 10 ** ((mix_loud - tgt_loud) / 20)
                         self.logger.experiment.add_audio(
                             f"target/{sample_id}",
                             (target[idx] * tgt_gain).cpu(),
                             global_step=self.global_step,
-                            sample_rate=fs,
+                            sample_rate=self.fs,
                         )
 
-                    est_loud = torchaudio.functional.loudness(est[idx], fs)
+                    est_loud = torchaudio.functional.loudness(est[idx], self.fs)
                     est_gain = 10 ** ((mix_loud - est_loud) / 20)
                     self.logger.experiment.add_audio(
                         f"enh/{sample_id}",
                         (est[idx] * est_gain).cpu(),
                         global_step=self.global_step,
-                        sample_rate=fs,
+                        sample_rate=self.fs,
                     )
 
+                    # increment the number of samples saved, stop if we have enough
                     self.n_tb_samples_saved += 1
                     if self.n_tb_samples_saved >= self.num_tb_samples:
                         break
 
             for name, loss in self.enh_losses.items():
-                # val_metric = loss(est, target)
-                min_len = min(est.shape[-1], target.shape[-1])
-                est = est[..., :min_len]
-                target = target[..., :min_len]
-
                 val_metric = loss(est, target)
 
+                # handle single value case
                 if not isinstance(val_metric, dict):
                     val_metric = {"": val_metric}
 

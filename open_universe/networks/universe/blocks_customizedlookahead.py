@@ -471,8 +471,21 @@ class ConvBlock(torch.nn.Module):
 
         if self.rate_change_dir == "up":
             h = self.rate_change_conv(h, apply_cplx_multiply=apply_cplx_multiply, length=length)
+        # if res is not None:
+        #     if self.rate_change_dir != "down":
+        #         h = (h + res) * norm_factor
+        #     else:
+        #         raise ValueError(
+        #             "The residual input is not allowed for downsampling blocks"
+        #         )
         if res is not None:
             if self.rate_change_dir != "down":
+                if h.shape[-2] != res.shape[-2] or h.shape[-1] != res.shape[-1]:
+                    min_f = min(h.shape[-2], res.shape[-2])
+                    min_t = min(h.shape[-1], res.shape[-1])
+                    h = h[..., :min_f, :min_t]
+                    res = res[..., :min_f, :min_t]
+
                 h = (h + res) * norm_factor
             else:
                 raise ValueError(
@@ -506,7 +519,14 @@ class ConvBlock(torch.nn.Module):
         c = self.conv3(c, apply_cplx_multiply=apply_cplx_multiply, length=length)
 
         # breakpoint()
-        res_out = (h + c) * norm_factor  # residual
+        # res_out = (h + c) * norm_factor  # residual
+        if h.shape[-2] != c.shape[-2] or h.shape[-1] != c.shape[-1]:
+            min_f = min(h.shape[-2], c.shape[-2])
+            min_t = min(h.shape[-1], c.shape[-1])
+            h = h[..., :min_f, :min_t]
+            c = c[..., :min_f, :min_t]
+
+        res_out = (h + c) * norm_factor
 
         if self.rate_change_dir == "down":
             v_out = self.rate_change_conv(res_out, apply_cplx_multiply=apply_cplx_multiply, length=length)

@@ -80,7 +80,7 @@ def main(cfg):
         mode=cfg.model.validation.main_loss_mode,
         filename="".join(["step-{step:08d}_", loss_name, "-{", val_loss_name, ":.4f}"]),
         auto_insert_metric_name=False,
-        every_n_train_steps=100000
+        every_n_train_steps=50000
     )
     callbacks.append(modelcheckpoint_callback)
 
