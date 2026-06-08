@@ -10,4 +10,5 @@ strategy: auto  # not sure why... ?
 check_val_every_n_epoch: 1 #4 or 1 or null
 default_root_dir: .
 profiler: false
+enable_progress_bar: false
 # val_check_interval: 99990

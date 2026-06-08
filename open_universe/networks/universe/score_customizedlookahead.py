@@ -632,11 +632,12 @@ class ScoreNetwork(torch.nn.Module):
 
         x = torch.nn.functional.pad(x, (0, 0, 3, 0))
         # g = self.sigma_block(torch.log10(sigma))
+        g = self.sigma_block(torch.log10(sigma.clamp(min=1e-5)))
         ################ original SB
         # sigma = sigma[:, 1:].transpose(1,2)
         # g = self.sigma_block(sigma)
         ################
-        g = None
+        # g = None
         ################
         # g = sigma
         ################ 1dim or 257dim learnable wx,wy and sigma
@@ -693,7 +694,7 @@ class ScoreNetwork(torch.nn.Module):
         # sigma = sigma[:, 1:].transpose(1,2)
         # g = self.sigma_block(sigma)
         ################
-        g = None
+        # g = None
         ################
         # g = sigma
         ################ 1dim or 257dim learnable wx,wy and sigma

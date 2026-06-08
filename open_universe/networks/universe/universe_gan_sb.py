@@ -263,7 +263,7 @@ class UniverseGAN(Universe):
             cond = [c.detach() for c in cond]
 
         ################ original SB
-        mean_,_,_,_,_ = self._mean(y_cond_cplx, mix_cplx, time)
+        mean_,_,_,_,_ = self._mean(target_cplx, mix_cplx, time) 
         std_ = self._std(time)
         ################
         ################ 1dim or 257dim learnable wx,wy and sigma
@@ -318,7 +318,7 @@ class UniverseGAN(Universe):
         #     score_y_cond_cplx = self.score_model(y_cond_cplx_t2, std_2* torch.ones(y_cond_cplx.shape[0], device=y_cond_cplx.device), cond)
         ################
         ################ 1dim or 257dim learnable wx,wy and sigma / learn wx,wy and sigma from noisy and condout
-        score_y_cond_cplx = self.score_model(y_cond_cplx, std_, cond) #h=h
+        score_y_cond_cplx = self.score_model(y_cond_cplx_t, std_* torch.ones(y_cond_cplx.shape[0], device=y_cond_cplx.device), cond) #h=h
         # score_y_cond_cplx = self.score_model(y_cond_cplx_t, self.learnable_nc, cond)
         ################
 
@@ -339,8 +339,69 @@ class UniverseGAN(Universe):
         loss_timel1_condscoreout = F.l1_loss(y_cond_score, target_original)# * 100
         # loss_snr = F.l1_loss(snr_esti, target_snr)
 
-        
+        # loss_mse_scoreout = F.mse_loss(y_cond_score_cplx, target_cplx)
+
+        # loss_gen = loss_braun_condout + loss_braun_condscoreout + loss_timel1_condscoreout + 0.1 * loss_mse_scoreout
+
         loss_gen = loss_braun_condout + loss_braun_condscoreout + loss_timel1_condscoreout
+
+        if torch.isnan(loss_gen) or torch.isinf(loss_gen):
+            self.log("train_nan_detected", 1, on_step=True, prog_bar=True, logger=True)
+
+            if not hasattr(self, "_nan_printed"):
+                self._nan_printed = False
+
+            if not self._nan_printed:
+                print(
+                    f"[NaN/Inf] epoch={self.current_epoch} "
+                    f"step={self.global_step} "
+                    f"batch_idx={batch_idx}\n"
+
+                    f"loss_braun_condout={loss_braun_condout.item()}\n"
+                    f"loss_braun_condscoreout={loss_braun_condscoreout.item()}\n"
+                    f"loss_timel1_condscoreout={loss_timel1_condscoreout.item()}\n"
+
+                    f"mix_nan={torch.isnan(mix_cplx).any().item()} "
+                    f"mix_inf={torch.isinf(mix_cplx).any().item()} "
+                    f"mix_max={mix_cplx.abs().max().item():.6e}\n"
+
+                    f"cond_nan={torch.isnan(y_cond_cplx).any().item()} "
+                    f"cond_inf={torch.isinf(y_cond_cplx).any().item()} "
+                    f"cond_max={y_cond_cplx.abs().max().item():.6e}\n"
+
+                    f"target_nan={torch.isnan(target_cplx).any().item()} "
+                    f"target_inf={torch.isinf(target_cplx).any().item()} "
+                    f"target_max={target_cplx.abs().max().item():.6e}\n"
+
+                    f"mean_nan={torch.isnan(mean_).any().item()} "
+                    f"mean_inf={torch.isinf(mean_).any().item()} "
+                    f"mean_max={mean_.abs().max().item():.6e}\n"
+
+                    f"std_nan={torch.isnan(std_).any().item()} "
+                    f"std_inf={torch.isinf(std_).any().item()} "
+                    f"std_max={std_.abs().max().item():.6e}\n"
+
+                    f"xt_nan={torch.isnan(y_cond_cplx_t).any().item()} "
+                    f"xt_inf={torch.isinf(y_cond_cplx_t).any().item()} "
+                    f"xt_max={y_cond_cplx_t.abs().max().item():.6e}\n"
+
+                    f"score_nan={torch.isnan(score_y_cond_cplx).any().item()} "
+                    f"score_inf={torch.isinf(score_y_cond_cplx).any().item()} "
+                    f"score_max={score_y_cond_cplx.abs().max().item():.6e}\n"
+
+                    f"wav_nan={torch.isnan(y_cond_score).any().item()} "
+                    f"wav_inf={torch.isinf(y_cond_score).any().item()} "
+                    f"wav_max={y_cond_score.abs().max().item():.6e}\n"
+
+                    f"target_wav_nan={torch.isnan(target_original).any().item()} "
+                    f"target_wav_inf={torch.isinf(target_original).any().item()} "
+                    f"target_wav_max={target_original.abs().max().item():.6e}",
+                    flush=True,
+                )
+                self._nan_printed = True
+
+            opt_score.zero_grad(set_to_none=True)
+            return {"loss": torch.tensor(0.0, device=mix.device)}
 
         self.manual_backward(loss_gen)
 
@@ -360,9 +421,7 @@ class UniverseGAN(Universe):
             self.ema.update(self.model_parameters())
         if has_schedulers:
             self.step_schedulers(sch_score)
-
        
-
         self.log(
             "train/loss_braun_condscoreout",
             loss_braun_condscoreout,
@@ -391,12 +450,13 @@ class UniverseGAN(Universe):
         # self.log("grad/snrnet", grad_norm_snrnet, **self.log_kwargs)
        
                     
-        if torch.isnan(loss_gen):
-            print(
-                f"Found NaN!! Please investigate. {loss_timel1_condscoreout=} "
-                f"{loss_braun_condout=}"
-            )
-            breakpoint()
+        # if torch.isnan(loss_gen):
+        #     print(
+        #         f"Found NaN!! Please investigate. {loss_timel1_condscoreout=} "
+        #         f"{loss_braun_condout=}"
+        #     )
+        #     raise RuntimeError("loss_gen is NaN")
+        #     # breakpoint()
 
     def step_schedulers(self, sch_score):
         # step the schedulers

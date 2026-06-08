@@ -98,7 +98,7 @@ losses:
 training:
   # audio_len: ${datamodule.datasets.vb-train-16k.audio_len}
   audio_len: ${datamodule.datasets.multifs_data_train.audio_len_sec}
-  time_sampling: fixed
+  time_sampling: time_uniform
   dynamic_mixing: false
   ema_decay: 0.999
 

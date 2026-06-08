@@ -66,7 +66,7 @@ def main(cfg):
 
     callbacks = []
     # Use a fancy progress bar
-    callbacks.append(pl.callbacks.RichProgressBar())
+    # callbacks.append(pl.callbacks.RichProgressBar())
     # Monitor the learning rate
     callbacks.append(pl.callbacks.LearningRateMonitor(logging_interval="step"))
     # configure checkpointing to save all models

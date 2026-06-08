@@ -393,7 +393,9 @@ class Universe(pl.LightningModule):
             return score
 
         # discretize time
-        time = torch.linspace(0, T, n_steps+1).type_as(mix_cplx)
+        t_init = 0.995
+
+        time = torch.linspace(0, t_init, n_steps+1).type_as(mix_cplx)
         time = time.flip(dims=[0])
         time_prev = time[0] * torch.ones(mix_cplx.shape[0], device=mix_cplx.device)
         sigma_prev, sigma_T, sigma_bar_prev, alpha_prev, alpha_T, alpha_bar_prev = self._sigmas_alphas(time_prev)
@@ -411,178 +413,151 @@ class Universe(pl.LightningModule):
             x_cplx = aux_signal_cplx
 
         else:
+            # ------------------------------------------------------------
+            # 按论文实现的 SB-ODE 推理流程
+            # ------------------------------------------------------------
+            # 论文中明确说明：
+            # reverse process starts from x_T = y
+            # 即反向过程从 noisy observation 开始，而不是从桥分布重新采样。
+
+            # noisy 端点
             y = mix_cplx
-            xt = mix_cplx
-            # ####
-            if warm_start == 0:
 
-                z_cplx = torch.randn_like(torch.complex(aux_signal_cplx[:,0], aux_signal_cplx[:,1]), device=aux_signal_cplx.device)
-                z_cplx = torch.stack([z_cplx.real, z_cplx.imag], 1)
+            # 直接令初始状态 x_T = y
+            xt = y
 
-                ################ original SB
-                mean_, wx, x, wy, y  = self._mean(aux_signal_cplx, y, time_prev)
-                std_ = self._std(time_prev)
-                ################
-                ################ 1dim or 257dim learnable wx,wy and sigma
-                # mean_ = torch.nn.functional.sigmoid(self.learnable_weightx[None, None, None,:, None]) * aux_signal_cplx + torch.nn.functional.sigmoid(self.learnable_weighty[None, None, None,:, None]) * mix_cplx
-                # std_ = torch.nn.functional.sigmoid(self.learnable_sigma)
-                # print("mean,std", torch.mean(torch.nn.functional.sigmoid(self.learnable_weightx[None, None, None,:, None])), torch.mean(torch.nn.functional.sigmoid(self.learnable_weighty[None, None, None,:, None])), torch.mean(std_))
-                ################
-                ################ learn wx,wy and sigma from noisy and condout 1dim
-                # B,_,_,_,T = y.shape
-                # learnable_weightx_weighty_sigma_out = torch.nn.functional.sigmoid(self.learnable_weightx_weighty_sigma(torch.cat([y.reshape(B,-1,T).transpose(-2,-1), aux_signal_cplx.reshape(B,-1,T).transpose(-2,-1)], -1))).transpose(-2,-1) # B,F,T
-                # learnable_weightx, learnable_weighty, std_ = torch.split(learnable_weightx_weighty_sigma_out, 1, -2)
-                # learnable_weightx, learnable_weighty, std_ = learnable_weightx.squeeze(1), learnable_weighty.squeeze(1), std_.squeeze(1)
-                # mean_ = torch.nn.functional.sigmoid(learnable_weightx[:, None, None, None, :,]) * aux_signal_cplx + torch.nn.functional.sigmoid(learnable_weighty[:, None, None, None, :,]) * mix_cplx
-                ################
-                ################ learn wx,wy and sigma from noisy and condout 257dim
-                # B,_,_,Freq,T = y.shape
-                # learnable_weightx_weighty_sigma_out = torch.nn.functional.sigmoid(self.learnable_weightx_weighty_sigma(torch.cat([y.reshape(B,-1,T).transpose(-2,-1), aux_signal_cplx.reshape(B,-1,T).transpose(-2,-1)], -1))).transpose(-2,-1) # B,F,T
-                # learnable_weightx, learnable_weighty, std_ = torch.split(learnable_weightx_weighty_sigma_out, Freq, -2)
-                # mean_ = torch.nn.functional.sigmoid(learnable_weightx[:, None, None, :, :,]) * aux_signal_cplx + torch.nn.functional.sigmoid(learnable_weighty[:, None, None, :, :,]) * mix_cplx
-                ################
-                ################ learn wx,wy from noisy and condout 257dim snrnet
-                
-                # B,_,_,Freq,T = y.shape
-                # learnable_weightx_weighty_out = self.snrnet(aux_signal_cplx, y, z_cplx)
-                # learnable_weightx, learnable_weighty, learnable_sigma = torch.split(learnable_weightx_weighty_out, Freq, -2) # learnable_sigma
-                # mean_ = learnable_weightx[:, None, None, :, :,] * aux_signal_cplx + learnable_weighty[:, None, None, :, :,] * y
+            # 当前时间对应的桥分布标准差
+            std_prev = self._std(time_prev)
 
-                
+            # SB-ODE 反向采样
+            # x_T -> x_{T-Δt} -> ... -> x_0
+            n_start = 1
 
-                ################ original SB
-                xt =  mean_ + std_[:, None, None, None, None] * z_cplx
-                # xt = torch.cat([aux_signal_cplx, y, std_[:, None, None, None, None] * z_cplx], 1) # 
-                ################
-                ################ 1dim or 257dim learnable wx,wy and sigma
-                # xt = mean_ + std_[None, None, None,:, None] * z_cplx
-                ################
-                ################ learn wx,wy and sigma from noisy and condout 1dim
-                # xt = mean_ + std_[:, None, None, None, :,] * z_cplx
-                ################
-                ################ learn wx,wy and sigma from noisy and condout 257dim
-                # xt = mean_ + std_[:, None, None, :, :,] * z_cplx
-                ################
-                ################ learn wx,wy from noisy and condout 257dim snrnet
-                # xt = mean_ + learnable_sigma[:, None, None, :, :,] * z_cplx
-                # std_ =learnable_sigma
-                
-                # self.plot(learnable_weightx[0].transpose(1,0), "exp/sb/snrnaivenet2layers_noisycondoutmag_wxwysigma_nosnrloss_subpixelconv/test/fileid_55_wx.jpg", "wx", 0,1) #*torch.ones(z_cplx.shape[3], z_cplx.shape[4]).transpose(1,0)
-                # print(torch.mean(learnable_weightx[0].transpose(1,0), 0))
-                # self.plot(learnable_weighty[0].transpose(1,0), "exp/sb/snrnaivenet2layers_noisycondoutmag_wxwysigma_nosnrloss_subpixelconv/test/fileid_55_wy.jpg", "wy", 0,1)
-                # print(torch.mean(learnable_weighty[0].transpose(1,0), 0))
-                # self.plot(learnable_sigma[0].transpose(1,0), "exp/sb/snrnaivenet2layers_noisycondoutmag_wxwysigma_nosnrloss_subpixelconv/test/fileid_55_sigma.jpg", "sigma", 0,1)
-                # print(torch.mean(learnable_sigma[0].transpose(1,0), 0))
+            for n in range(n_start, n_steps + 1):
 
-                # aux_signal_mag = ((aux_signal_cplx[0,0,0].transpose(1,0))**2+(aux_signal_cplx[0,1,0].transpose(1,0))**2)**0.5
-                # print(torch.mean(aux_signal_mag,0))
-                # aux_signal_mag = 20 * torch.log10(aux_signal_mag + 1e-8)
-                # self.plot(aux_signal_mag, "exp/sb/snrnaivenet2layers_noisycondoutmag_wxwysigma_nosnrloss_subpixelconv/test/fileid_55_xcond.jpg", "wy", -180, 30)
+                # 当前时间步
+                time_now = time[n] * torch.ones(
+                    mix_cplx.shape[0],
+                    device=mix_cplx.device,
+                    dtype=mix_cplx.real.dtype,
+                )
 
-                # aux_signal_cplx = learnable_weightx[:, None, None, :, :,] * aux_signal_cplx
-                # aux_signal_mag = ((aux_signal_cplx[0,0,0].transpose(1,0))**2+(aux_signal_cplx[0,1,0].transpose(1,0))**2)**0.5
-                # print(torch.mean(aux_signal_mag,0))
-                # aux_signal_mag = 20 * torch.log10(aux_signal_mag + 1e-8)
-                # self.plot(aux_signal_mag, "exp/sb/snrnaivenet2layers_noisycondoutmag_wxwysigma_nosnrloss_subpixelconv/test/fileid_55_wxxcond.jpg", "wy", -180, 30)
+                sigma_t, sigma_T, sigma_bart, alpha_t, alpha_T, alpha_bart = \
+                    self._sigmas_alphas(time_now)
 
-                # y_mag = ((y[0,0,0].transpose(1,0))**2+(y[0,1,0].transpose(1,0))**2)**0.5
-                # print(torch.mean(y_mag,0))
-                # y_mag = 20 * torch.log10(y_mag + 1e-8)
-                # self.plot(y_mag, "exp/sb/snrnaivenet2layers_noisycondoutmag_wxwysigma_nosnrloss_subpixelconv/test/fileid_55_y.jpg", "wy", -180, 30)
+                # score model 预测当前 bridge state 对应的 clean estimate
+                # print(time_prev, std_prev, time[0], flush=True)
+                score = score_wrapper(
+                    xt,
+                    std_prev * torch.ones(
+                        mix_cplx.shape[0],
+                        device=mix_cplx.device,
+                        dtype=mix_cplx.real.dtype,
+                    ),
+                    cond,
+                )
 
-                # y = learnable_weighty[:, None, None, :, :,] * y
-                # y_mag = ((y[0,0,0].transpose(1,0))**2+(y[0,1,0].transpose(1,0))**2)**0.5
-                # print(torch.mean(y,0))
-                # y_mag = 20 * torch.log10(y_mag + 1e-8)
-                # self.plot(y_mag, "exp/sb/snrnaivenet2layers_noisycondoutmag_wxwysigma_nosnrloss_subpixelconv/test/fileid_55_wyy.jpg", "wy", -180, 30)
+                # 只打印第一步
+                # if n == 1:
+                #     print(
+                #         f"[STEP1] "
+                #         f"xt={xt.abs().mean().item():.6f} "
+                #         f"score={score.abs().mean().item():.6f} "
+                #         f"y={y.abs().mean().item():.6f}",
+                #         flush=True,
+                #     )
 
-                # z_mag = ((z_cplx[0,0,0].transpose(1,0))**2+(z_cplx[0,1,0].transpose(1,0))**2)**0.5
-                # print(torch.mean(z_mag,0))
-                # z_mag = 20 * torch.log10(z_mag + 1e-8)
-                # self.plot(z_mag, "exp/sb/snrnaivenet2layers_noisycondoutmag_wxwysigma_nosnrloss_subpixelconv/test/fileid_55_z.jpg", "wy", -180, 30)
+                # --------------------------------------------------
+                # Table 2 SB-ODE 系数
+                # --------------------------------------------------
 
-                # z_cplx = learnable_sigma[:, None, None, :, :,] * z_cplx
-                # z_mag = ((z_cplx[0,0,0].transpose(1,0))**2+(z_cplx[0,1,0].transpose(1,0))**2)**0.5
-                # print(torch.mean(z_mag,0))
-                # z_mag = 20 * torch.log10(z_mag + 1e-8)
-                # self.plot(z_mag, "exp/sb/snrnaivenet2layers_noisycondoutmag_wxwysigma_nosnrloss_subpixelconv/test/fileid_55_sigmaz.jpg", "wy", -180, 30)
+                # 上一时刻 bridge state 的权重
+                weight_prev = (
+                    alpha_t * sigma_t * sigma_bart
+                    / (
+                        alpha_prev * sigma_prev * sigma_bar_prev
+                        + torch.finfo(torch.float32).eps
+                    )
+                )
 
-            ################ original SB
-            # n_start = 1
-            # for n in range(n_start, n_steps+1):
-            #     time_now = time[n] * torch.ones(mix_cplx.shape[0], device=mix_cplx.device)
-            #     sigma_t, sigma_T, sigma_bart, alpha_t, alpha_T, alpha_bart = self._sigmas_alphas(time_now)
-            #     score = score_wrapper(xt, std_prev* torch.ones(mix_cplx.shape[0], device=mix_cplx.device), cond)
-            #     # Calculate scaling for the first-order discretization from the paper
-            #     weight_prev = alpha_t * sigma_t * sigma_bart / (alpha_prev * sigma_prev * sigma_bar_prev + torch.finfo(torch.float32).eps)
-            #     weight_estimate = (
-            #         alpha_t
-            #         / (sigma_T**2 + torch.finfo(torch.float32).eps)
-            #         * (sigma_bart**2 - sigma_bar_prev * sigma_t * sigma_bart / (sigma_prev + torch.finfo(torch.float32).eps))
-            #     )
-            #     weight_prior_mean = (
-            #         alpha_t
-            #         / (alpha_T * sigma_T**2 + torch.finfo(torch.float32).eps)
-            #         * (sigma_t**2 - sigma_prev * sigma_t * sigma_bart / (sigma_bar_prev + torch.finfo(torch.float32).eps))
-            #     )
-            #     # View as [B, C, D, T]
-            #     weight_prev = weight_prev[:, None, None, None, None]
-            #     weight_estimate = weight_estimate[:, None, None, None, None]
-            #     weight_prior_mean = weight_prior_mean[:, None, None, None, None]
-            #     # Update state: weighted sum of previous state, current estimate and prior
-            #     # if n == n_breaksteps:
-            #     #     xt = weight_estimate * score
-            #     #     break
-            #     if n!= n_steps:
-            #         xt = weight_prev * xt + weight_estimate * score + weight_prior_mean * y
-            #     else:
-            #         xt = weight_estimate * score
-            #     alpha_prev = alpha_t
-            #     sigma_prev = sigma_t
-            #     sigma_bar_prev = sigma_bart
-            #     std_prev = self._std(time_now)
-            # x_cplx = xt
+                # 模型预测 clean estimate 的权重
+                weight_estimate = (
+                    alpha_t
+                    / (sigma_T**2 + torch.finfo(torch.float32).eps)
+                    * (
+                        sigma_bart**2
+                        - sigma_bar_prev
+                        * sigma_t
+                        * sigma_bart
+                        / (sigma_prev + torch.finfo(torch.float32).eps)
+                    )
+                )
 
-            # for n in range(n_start, n_steps+1):
-            #     score = score_wrapper(xt, std_* torch.ones(mix_cplx.shape[0], device=mix_cplx.device), cond)
-            #     time_now = time[n] * torch.ones(mix_cplx.shape[0], device=mix_cplx.device)
-            #     mean_, wx, x, wy, y  = self._mean(score, y, time_now)
-            #     std_ = self._std(time_now)
-            #     xt =  mean_ + std_[:, None, None, None, None] * z_cplx
-            # x_cplx = score
+                # noisy observation y 的权重
+                weight_prior_mean = (
+                    alpha_t
+                    / (
+                        alpha_T * sigma_T**2
+                        + torch.finfo(torch.float32).eps
+                    )
+                    * (
+                        sigma_t**2
+                        - sigma_prev
+                        * sigma_t
+                        * sigma_bart
+                        / (
+                            sigma_bar_prev
+                            + torch.finfo(torch.float32).eps
+                        )
+                    )
+                )
 
-            ################ 1dim or 257dim learnable wx,wy and sigma
-            # std_ = torch.nn.functional.sigmoid(self.learnable_sigma)
-            ################
-            ################ learn wx,wy and sigma from noisy and condout 1dim
-            # B,_,_,_,T = y.shape
-            # learnable_weightx_weighty_sigma_out = torch.nn.functional.sigmoid(self.learnable_weightx_weighty_sigma(torch.cat([y.reshape(B,-1,T).transpose(-2,-1), aux_signal_cplx.reshape(B,-1,T).transpose(-2,-1)], -1))).transpose(-2,-1) # B,F,T
-            # _, _, std_ = torch.split(learnable_weightx_weighty_sigma_out, 1, -2)
-            # std_ = std_.squeeze(1)
-            ################
-            ################ learn wx,wy and sigma from noisy and condout 257dim
-            # B,_,_,Freq,T = y.shape
-            # learnable_weightx_weighty_sigma_out = torch.nn.functional.sigmoid(self.learnable_weightx_weighty_sigma(torch.cat([y.reshape(B,-1,T).transpose(-2,-1), aux_signal_cplx.reshape(B,-1,T).transpose(-2,-1)], -1))).transpose(-2,-1) # B,F,T
-            # _, _, std_ = torch.split(learnable_weightx_weighty_sigma_out, Freq, -2)
-            # std_ = std_.squeeze(1)
-            ################
-            score = score_wrapper(aux_signal_cplx, None, cond) #, h
-            # score = score_wrapper(xt, self.learnable_nc, cond)
+                weight_prev = weight_prev[:, None, None, None, None]
+                weight_estimate = weight_estimate[:, None, None, None, None]
+                weight_prior_mean = weight_prior_mean[:, None, None, None, None]
 
-            x_cplx = score  #score
-            # print(torch.mean(std_[0].transpose(1,0), 0))
-            # self.plot(((x_cplx[0,0,0]**2+x_cplx[0,1,0]**2)**0.5).transpose(1,0), "exp/sb/snrnaivenet2layers_noisycondoutmag_wxwysigma_nosnrloss_subpixelconv/testwxwy_step-00300000/fileid_55_scoreout_nosubpixel.jpg", "sigma")
+                # --------------------------------------------------
+                # SB-ODE 更新
+                # --------------------------------------------------
+                if n != n_steps:
+
+                    xt = (
+                        weight_prev * xt
+                        + weight_estimate * score
+                        + weight_prior_mean * y
+                    )
+
+                else:
+
+                    # 打印最终一步
+                    # print(
+                    #     f"[FINAL] "
+                    #     f"xt={xt.abs().mean().item():.6f} "
+                    #     f"score={score.abs().mean().item():.6f} "
+                    #     f"y={y.abs().mean().item():.6f}",
+                    #     flush=True,
+                    # )
+
+                    # 最后一步直接输出 clean estimate
+                    xt = score
+
+                # 更新下一步需要的变量
+                alpha_prev = alpha_t
+                sigma_prev = sigma_t
+                sigma_bar_prev = sigma_bart
+                std_prev = self._std(time_now)
+
+            # 最终增强复谱
+            x_cplx = xt
 
             if postprocessing:
-                # x = self.deliver_istft(x_cplx)
-                # x = x.unsqueeze(1)
-                # normfactor = x.abs().max()
-                # x = x/normfactor
-                # x_cplx = self.deliver_stft(x)
                 _, x_cplx, _, _ = self.condition_model(x_cplx)
-                # x_cplx[:,:,:,0]=0.0
+
             if self.signal_decoupling_layer:
-                x_cplx = self.signal_decoupling_layer(aux_signal_cplx, x_cplx)
+                x_cplx = self.signal_decoupling_layer(
+                    aux_signal_cplx,
+                    x_cplx
+                )
 
         # inverse transform
         x_cplx = self.transform(x_cplx, inv=True)
