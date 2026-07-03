@@ -23,6 +23,8 @@ from .lora_freq import UniverseGANLoRA
 from .universe_sb import Universe as Universe_sb
 from .universe_gan_sb import UniverseGAN as UniverseGAN_sb
 
+from .universe_fm import Universe as Universe_fm
+from .universe_gan_fm import UniverseGAN as UniverseGAN_fm
 
 from .condition_customizedlookahead import ConditionerNetwork as ConditionerNetwork_customizedlookahead
 from .score_customizedlookahead import ScoreNetwork as ScoreNetwork_customizedlookahead

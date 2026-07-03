@@ -1,79 +1,109 @@
 #!/bin/bash 
 
-#SBATCH --job-name=train_500k
+#SBATCH --job-name=train_nogaussian
 #SBATCH -o logs/%x-%j.log
 #SBATCH -e logs/%x-%j.log
 #SBATCH --cpus-per-task=2
-#SBATCH --mem=64G 
+#SBATCH --mem=16G 
 #SBATCH --time=8-00:00:00 
-#SBATCH --gres=gpu:pro6000b_24gb:1 
+#SBATCH --gres=gpu:a100_80gb:1 
 #SBATCH --partition=ifn
 #SBATCH --qos=normal
 
 source ~/anaconda3/etc/profile.d/conda.sh
-conda activate open-universe-new
+conda activate open-universe
 
-# # # Train
-# HYDRA_FULL_ERROR=1 python -u train.py experiment=sb_causal \
-#       ckpt_path=/beegfs/work_fast/teamproject_mmseg/twostages_discriminative_model/exp/sb_causal/2026-06-05_11-49-05_/checkpoints/last.ckpt
+# Train
+HYDRA_FULL_ERROR=1 python -u train.py experiment=fm \
+    ckpt_path=/beegfs/work_fast/teamproject_mmseg/twostages_discriminative_model/exp/fm/2026-07-01_11-31-20_/checkpoints/last.ckpt
 
+# # enhance
+# python -m open_universe.bin.enhance_fm\
+#     /beegfs/work_fast/teamproject_mmseg/DATA/my_testset/noisy \
+#     /beegfs/work_fast/teamproject_mmseg/twostages_discriminative_model/enhance/FM/FM_Modify_nogaussian_nsteps10 \
+#     --model /beegfs/work_fast/teamproject_mmseg/twostages_discriminative_model/exp/fm/2026-06-18_13-11-39_/checkpoints/step-00500000_pesq-1.6500.ckpt\
+#     --device cuda:0 \
+#     --n-steps 10 \
+#     --use-aux-signal False \
+#     --model-strict \
+#     --save-at-model-fs 
 
-# enhance
-python -m open_universe.bin.enhance_sb \
-    /beegfs/work_fast/teamproject_mmseg/DATA/my_testset/noisy \
-    /beegfs/work_fast/teamproject_mmseg/twostages_discriminative_model/enhance/1_20k_n5_995 \
-    --model /beegfs/work_fast/teamproject_mmseg/twostages_discriminative_model/exp/sb_causal/2026-06-01_19-44-05_/checkpoints/step-00200000_pesq-1.0369.ckpt \
-    --device cuda:0 \
-    --n-steps 5 \
-    --initial-T 0.995 \
-    --model-strict \
-    --save-at-model-fs 
+    
 
-# # Evaluation Metrics
-# python /beegfs/work_fast/teamproject_mmseg/open-universe/tools/urgent_pesq_caculate.py \
-#     --clean_dir /beegfs/work_fast/teamproject_mmseg/DATA/my_testset/clean \
-#     --noisy_dir /beegfs/work_fast/teamproject_mmseg/twostages_discriminative_model/enhance/1_50k_n10_995 \
-#     --output_scp /beegfs/work_fast/teamproject_mmseg/Score/PESQ/1_50k_n1_995.csv
+# set -uo pipefail   # 注意：不加 -e，让单个指标失败不影响其它
 
-# python /beegfs/work_fast/teamproject_mmseg/open-universe/tools/urgent_lsd_caculate.py \
-#     --clean_dir /beegfs/work_fast/teamproject_mmseg/DATA/my_testset/clean \
-#     --noisy_dir /beegfs/work_fast/teamproject_mmseg/twostages_discriminative_model/enhance/02-05-2026_48k_test \
-#     --output_scp /beegfs/work_fast/teamproject_mmseg/DATA/my_testset/log/twostage_model/lsd_enhance_02_05.scv \
-#     --target_fs 48000
+# # ===================== 只改这里 =====================
+# TAG=FM_Modify_nogaussian_nsteps10                                  # 实验标签，所有输出都用它
+# ENH=/beegfs/work_fast/teamproject_mmseg/twostages_discriminative_model/enhance/FM/FM_Modify_nogaussian_nsteps10   # 增强结果目录
+# CLEAN=/beegfs/work_fast/teamproject_mmseg/DATA/my_testset/clean
+# TARGET_FS=48000
+# # ===================================================
 
-# python /beegfs/work_fast/teamproject_mmseg/open-universe/tools/urgent_nisqa_caculate.py \
-#     --wav_dir /beegfs/work_fast/teamproject_mmseg/twostages_discriminative_model/enhance/50k_n10_995 \
-#     --output_csv /beegfs/work_fast/teamproject_mmseg/Score/NISQA/50k_n10_995_nisqa.csv \
-#     --nisqa_model /beegfs/work_fast/teamproject_mmseg/urgent2024_challenge/lib/NISQA/weights/nisqa.tar \
+# TOOLS=/beegfs/work_fast/teamproject_mmseg/open-universe/tools
+# SCORE=/beegfs/work_fast/teamproject_mmseg/Score
+# PRIMARY=/beegfs/work_fast/teamproject_mmseg/urgent2024_challenge/DNSMOS/sig_bak_ovr.onnx
+# P808=/beegfs/work_fast/teamproject_mmseg/urgent2024_challenge/DNSMOS/model_v8.onnx
+# NISQA_MODEL=/beegfs/work_fast/teamproject_mmseg/urgent2024_challenge/lib/NISQA/weights/nisqa.tar
+# UTMOS_MODEL=/beegfs/work_fast/teamproject_mmseg/urgent2024_challenge/lib/UTMOS/epoch=3-step=7459.ckpt
+
+# # 每个指标一个输出目录，文件名一律 <TAG>_<metric>.csv
+# mkdir -p "$SCORE"/{PESQ,DNSMOS,NISQA,UTMOS,ESTOI,LPS,LSD}
+
+# source ~/anaconda3/etc/profile.d/conda.sh
+
+# # ---------- open-universe 环境: PESQ / LSD / NISQA / DNSMOS / ESTOI / LPS ----------
+# conda activate open-universe
+
+# echo "==== [$TAG] PESQ ===="
+# python "$TOOLS/urgent_pesq_caculate.py" \
+#     --clean_dir "$CLEAN" \
+#     --noisy_dir "$ENH" \
+#     --output_scp "$SCORE/PESQ/${TAG}_pesq.csv"
+
+# echo "==== [$TAG] DNSMOS ===="
+# python "$TOOLS/urgent_dnsmos_caculate.py" \
+#     --wav_dir "$ENH" \
+#     --output_csv "$SCORE/DNSMOS/${TAG}_dnsmos.csv" \
+#     --primary_model "$PRIMARY" \
+#     --p808_model "$P808" \
+#     --device cuda \
+#     --convert_to_torch
+
+# echo "==== [$TAG] LSD ===="
+# python "$TOOLS/urgent_lsd_caculate.py" \
+#     --clean_dir "$CLEAN" \
+#     --noisy_dir "$ENH" \
+#     --output_scp "$SCORE/LSD/${TAG}_lsd.csv" \
+#     --target_fs "$TARGET_FS"
+
+# echo "==== [$TAG] NISQA ===="
+# python "$TOOLS/urgent_nisqa_caculate.py" \
+#     --wav_dir "$ENH" \
+#     --output_csv "$SCORE/NISQA/${TAG}_nisqa.csv" \
+#     --nisqa_model "$NISQA_MODEL" \
 #     --device cpu
 
+# echo "==== [$TAG] ESTOI ===="
+# python "$TOOLS/urgent_estoi_caculate.py" \
+#     --clean_dir "$CLEAN" \
+#     --enhanced_dir "$ENH" \
+#     --output_csv "$SCORE/ESTOI/${TAG}_estoi.csv"
 
-# source ~/anaconda3/etc/profile.d/conda.sh
-# conda activate open-universe
-# python /beegfs/work_fast/teamproject_mmseg/open-universe/tools/urgent_dnsmos_caculate.py \
-#   --wav_dir /beegfs/work_fast/teamproject_mmseg/twostages_discriminative_model/enhance/50k_n5_995 \
-#   --output_csv /beegfs/work_fast/teamproject_mmseg/Score/DNSMOS/1_50k_n5_995_dnsmos.csv \
-#   --primary_model /beegfs/work_fast/teamproject_mmseg/urgent2024_challenge/DNSMOS/sig_bak_ovr.onnx \
-#   --p808_model /beegfs/work_fast/teamproject_mmseg/urgent2024_challenge/DNSMOS/model_v8.onnx \
-#   --device cuda \
-#   --convert_to_torch
+# echo "==== [$TAG] LPS ===="
+# python "$TOOLS/urgent_lps_caculate.py" \
+#     --clean_dir "$CLEAN" \
+#     --enhanced_dir "$ENH" \
+#     --output_csv "$SCORE/LPS/${TAG}_lps.csv" \
+#     --device cuda
 
-
-# source ~/anaconda3/etc/profile.d/conda.sh
+# # ---------- utmos 环境: UTMOS ----------
+# conda deactivate
 # conda activate utmos
-# python /beegfs/work_fast/teamproject_mmseg/open-universe/tools/urgent_utmos_caculate.py \
-#   --wav_dir /beegfs/work_fast/teamproject_mmseg/twostages_discriminative_model/enhance/50k_n5_995 \
-#   --output_csv /beegfs/work_fast/teamproject_mmseg/Score/UTMOS/enhance/50k_n5_995_utmos.csv \
-#   --utmos_model /beegfs/work_fast/teamproject_mmseg/urgent2024_challenge/lib/UTMOS/epoch=3-step=7459.ckpt
 
-# python /beegfs/work_fast/teamproject_mmseg/open-universe/tools/urgent_estoi_caculate.py \
-#   --clean_dir /beegfs/work_fast/teamproject_mmseg/DATA/my_testset/clean \
-#   --enhanced_dir /beegfs/work_fast/teamproject_mmseg/twostages_discriminative_model/enhance/50k_n5_995 \
-#   --output_csv /beegfs/work_fast/teamproject_mmseg/Score/ESTOI/50k_n5_995_estoi.csv
+# echo "==== [$TAG] UTMOS ===="
+# python "$TOOLS/urgent_utmos_caculate.py" \
+#     --wav_dir "$ENH" \
+#     --output_csv "$SCORE/UTMOS/${TAG}_utmos.csv" \
+#     --utmos_model "$UTMOS_MODEL"
 
-
-# python /beegfs/work_fast/teamproject_mmseg/open-universe/tools/urgent_lps_caculate.py \
-#   --clean_dir /beegfs/work_fast/teamproject_mmseg/DATA/my_testset/clean \
-#   --enhanced_dir /beegfs/work_fast/teamproject_mmseg/twostages_discriminative_model/enhance/50k_n5_995 \
-#   --output_csv /beegfs/work_fast/teamproject_mmseg/Score/LPS/50k_n5_995_lps.csv \
-#   --device cuda
+# echo "==== [$TAG] ALL DONE ===="

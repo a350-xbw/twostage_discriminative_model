@@ -202,6 +202,54 @@ class UniverseGAN(Universe):
         else:
             return y_aux
 
+    @torch.no_grad()
+    def debug_sb_noise_schedule(self, target_cplx, mix_cplx, num_points=11):
+        device = mix_cplx.device
+        dtype = mix_cplx.dtype
+
+        t_grid = torch.linspace(0.0, 1.0, num_points, device=device, dtype=dtype)
+
+        target_1 = target_cplx[:1]
+        mix_1 = mix_cplx[:1]
+
+        z_cplx = torch.randn_like(torch.complex(mix_1[:, 0], mix_1[:, 1]), device=mix_1.device)
+        z_cplx = torch.stack([z_cplx.real, z_cplx.imag], 1)
+
+        log.info("\n========== SB Noise Schedule Debug ==========")
+
+        for t_scalar in t_grid:
+            time = torch.full((1,), t_scalar.item(), device=device, dtype=dtype)
+
+            mean_, _, _, _, _ = self._mean(target_1, mix_1, time)
+            std_ = self._std(time)
+
+            y_cond_cplx_t = mean_ + std_[:, None, None, None, None] * z_cplx
+            sb_noise = y_cond_cplx_t - mean_
+
+            log.info(
+                f"[SB t={t_scalar.item():.2f}] "
+                f"std_mean={std_.mean().item():.4e}, "
+                f"std_min={std_.min().item():.4e}, "
+                f"std_max={std_.max().item():.4e} | "
+
+                f"z_mean={z_cplx.mean().item():.4e}, "
+                f"z_std={z_cplx.std().item():.4e}, "
+                f"z_var={z_cplx.var().item():.4e}, "
+                f"z_abs_mean={z_cplx.abs().mean().item():.4e}, "
+                f"z_abs_max={z_cplx.abs().max().item():.4e} | "
+
+                f"noise_mean={sb_noise.mean().item():.4e}, "
+                f"noise_std={sb_noise.std().item():.4e}, "
+                f"noise_var={sb_noise.var().item():.4e}, "
+                f"noise_abs_mean={sb_noise.abs().mean().item():.4e}, "
+                f"noise_abs_max={sb_noise.abs().max().item():.4e} | "
+
+                f"x_t_abs_mean={y_cond_cplx_t.abs().mean().item():.4e}, "
+                f"x_t_abs_max={y_cond_cplx_t.abs().max().item():.4e}"
+            )
+
+        log.info("============================================\n")
+
     def training_step(self, batch, batch_idx):
         opt_score = self.optimizers()
         sch_score = self.lr_schedulers()
@@ -236,6 +284,14 @@ class UniverseGAN(Universe):
 
         mix_cplx = self.deliver_stft(mix)
         target_cplx = self.deliver_stft(target)
+
+        #=====================================================================================================#
+
+        if self.global_step == 0 and batch_idx == 0:
+            self.debug_sb_noise_schedule(target_cplx, mix_cplx, num_points=11)
+            raise SystemExit("SB noise schedule debug finished.")
+        #=====================================================================================================#
+
 
         if self.inputoutput_magcompression:
             mix_cplx = self.spec_fwd(mix_cplx)
