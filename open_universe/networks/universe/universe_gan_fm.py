@@ -324,12 +324,15 @@ class UniverseGAN(Universe):
 
         # ── FM forward: x_t = (1-t)*x0 + t*y + sigma_t*z ────────────────────
         # x0=clean(target_cplx), y=noisy(mix_cplx)
-        x_t, z = self._fm_forward_sample(target_cplx, mix_cplx, t)
-        # x_t = self._fm_forward_sample(target_cplx, mix_cplx, t) # 不加高斯噪声的情况
+        # x_t, z = self._fm_forward_sample(target_cplx, mix_cplx, t)
+        x_t, z = self._fm_forward_sample(target_cplx, y_cond_cplx, t) # condition FM
+        # # x_t = self._fm_forward_sample(target_cplx, mix_cplx, t) # 不加高斯噪声的情况
 
-        # ── Target vector field: u_t = (y-x0) + (sigma_max-sigma_min)*z ──────
-        u_t = self._fm_vector_field_target(target_cplx, mix_cplx, z)
-        # u_t = self._fm_vector_field_target(target_cplx, mix_cplx) # 不加高斯噪声的情况
+        # # ── Target vector field: u_t = (y-x0) + (sigma_max-sigma_min)*z ──────
+        # u_t = self._fm_vector_field_target(target_cplx, mix_cplx, z)
+        x_t, z = self._fm_forward_sample(target_cplx, y_cond_cplx, t) # condition FM
+        # # u_t = self._fm_vector_field_target(target_cplx, mix_cplx) # 不加高斯噪声的情况
+
 
         # ==================👇 t均匀性 + z标准差 + 符号确认，三合一 ================👇
         if self.global_step % 5000 == 0:
@@ -362,19 +365,19 @@ class UniverseGAN(Universe):
         x_hat = x_t - t5 * v_pred    # x_hat ≈ x_0  #确认
 
         # ── Braun loss on 1步reverse输出 ─────────────────────────────────────
-        loss_braun_1step = self.loss_braun(
-            torch.complex(x_hat[:, 0].squeeze(1),
-                        x_hat[:, 1].squeeze(1)).to(mix.device),
-            torch.complex(target_cplx[:, 0].squeeze(1),
-                        target_cplx[:, 1].squeeze(1)).to(mix.device),
-        )
+        # loss_braun_1step = self.loss_braun(
+        #     torch.complex(x_hat[:, 0].squeeze(1),
+        #                 x_hat[:, 1].squeeze(1)).to(mix.device),
+        #     torch.complex(target_cplx[:, 0].squeeze(1),
+        #                 target_cplx[:, 1].squeeze(1)).to(mix.device),
+        # )
 
         # ── Time L1 loss on 1步reverse输出 ─────────────────────────────────────────
-        x_hat_wav = self.deliver_istft(x_hat)
-        x_hat_wav = self.clampoutput(x_hat_wav, pad_left, pad_right)
-        x_hat_wav = x_hat_wav.unsqueeze(1)
+        # x_hat_wav = self.deliver_istft(x_hat)
+        # x_hat_wav = self.clampoutput(x_hat_wav, pad_left, pad_right)
+        # x_hat_wav = x_hat_wav.unsqueeze(1)
 
-        loss_l1_1step = F.l1_loss(x_hat_wav, target)
+        # loss_l1_1step = F.l1_loss(x_hat_wav, target)
 
         # ── Braun loss on conditioner output ──────────────────────────────────
         loss_braun_condout = self.loss_braun(
@@ -384,7 +387,8 @@ class UniverseGAN(Universe):
                           target_cplx[:, 1].squeeze(1)).to(mix.device),
         )
         # ── 总loss ───────────────────────────────────────────────────────────
-        loss_gen = l_cfm + loss_braun_condout + loss_braun_1step + loss_l1_1step
+        # loss_gen = l_cfm + loss_braun_condout + loss_braun_1step + loss_l1_1step
+        loss_gen = l_cfm + loss_braun_condout
 
         # ── NaN / Inf guard ───────────────────────────────────────────────────
         if torch.isnan(loss_gen) or torch.isinf(loss_gen):
@@ -436,10 +440,10 @@ class UniverseGAN(Universe):
                  prog_bar=True, batch_size=mix.shape[0], **self.log_kwargs)
         self.log("train/loss", loss_gen,
                  prog_bar=False, batch_size=mix.shape[0], **self.log_kwargs)
-        self.log("train/loss_braun_1step", loss_braun_1step,
-         prog_bar=False, batch_size=mix.shape[0], **self.log_kwargs)
-        self.log("train/loss_l1_1step", loss_l1_1step,
-                prog_bar=False, batch_size=mix.shape[0], **self.log_kwargs)
+        # self.log("train/loss_braun_1step", loss_braun_1step,
+        #  prog_bar=False, batch_size=mix.shape[0], **self.log_kwargs)
+        # self.log("train/loss_l1_1step", loss_l1_1step,
+        #         prog_bar=False, batch_size=mix.shape[0], **self.log_kwargs)
         self.log("grad/score", grad_norm_score, **self.log_kwargs)
         self.log("grad/cond",  grad_norm_cond,  **self.log_kwargs)
 

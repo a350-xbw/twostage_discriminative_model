@@ -268,16 +268,18 @@ class Universe(pl.LightningModule):
         mu_t    = (1.0 - t5) * x0 + t5 * y
         sigma_t = (1.0 - t5) * self.fm_sigma_min + t5 * self.fm_sigma_max
         # condition SB 方式加高斯噪声 std≈0.707
-        # z = torch.randn_like(x0)
+
         z_cplx = torch.randn_like(torch.complex(x0[:, 0], x0[:, 1]), device=x0.device)
         z = torch.stack([z_cplx.real, z_cplx.imag], dim=1)
+
         x_t     = mu_t + sigma_t * z
-        # x_t     = mu_t # 不加高斯噪声。同时注释掉sigma_t, z, 和旧x_t
-        # return x_t
         return x_t, z
 
-    # def _fm_vector_field_target(self, x0, y, z):
-    def _fm_vector_field_target(self, x0, y, z=None):
+        # x_t     = mu_t # 不加高斯噪声。同时注释掉sigma_t, z, 和旧x_t
+        # return x_t
+
+    def _fm_vector_field_target(self, x0, y, z):
+    # def _fm_vector_field_target(self, x0, y, z=None):# 不加高斯噪声
 
         """
         Closed-form target vector field.
@@ -297,7 +299,7 @@ class Universe(pl.LightningModule):
         """
         der_mean = y - x0
         der_std  = self.fm_sigma_max - self.fm_sigma_min
-        # return der_mean
+        # return der_mean # 不加高斯噪声
         return der_mean + der_std * z
 
     def _fm_t_embedding(self, t):
@@ -400,11 +402,12 @@ class Universe(pl.LightningModule):
             z_init_cplx = torch.randn_like(torch.complex(y[:, 0], y[:, 1]))
             z_init = torch.stack([z_init_cplx.real, z_init_cplx.imag], dim=1)
             x_t    = y + self.fm_sigma_max * z_init
-            x_t    = y
+            # x_t    = y # 不加高斯噪声情况
             
             # ── 时间网格: T_rev → t_eps, 单调递减 ───────────────────────────
             # n_steps 个区间, n_steps+1 个端点
             # time_grid[0] = T_rev, time_grid[-1] = t_eps
+
             time_grid = torch.linspace(
                 self.fm_T_rev, self.fm_t_eps, n_steps + 1,
                 dtype=mix_cplx.real.dtype, device=mix_cplx.device,
@@ -500,11 +503,11 @@ class Universe(pl.LightningModule):
             cond = [c.detach() for c in cond]
 
         # ── FM forward sample & target ────────────────────────────────────────
-        # x_t, z = self._fm_forward_sample(target_cplx, mix_cplx, t)
-        # u_t    = self._fm_vector_field_target(target_cplx, mix_cplx, z)
+        x_t, z = self._fm_forward_sample(target_cplx, mix_cplx, t)
+        u_t    = self._fm_vector_field_target(target_cplx, mix_cplx, z)
 
-        x_t = self._fm_forward_sample(target_cplx, mix_cplx, t)
-        u_t = self._fm_vector_field_target(target_cplx, mix_cplx)
+        # x_t = self._fm_forward_sample(target_cplx, mix_cplx, t) # 不加高斯噪声
+        # u_t = self._fm_vector_field_target(target_cplx, mix_cplx) # 不加高斯噪声
 
         # ── Vector-field network prediction ──────────────────────────────────
         t_emb  = self._fm_t_embedding(t)

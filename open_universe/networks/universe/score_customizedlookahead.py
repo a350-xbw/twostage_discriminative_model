@@ -632,7 +632,10 @@ class ScoreNetwork(torch.nn.Module):
 
         x = torch.nn.functional.pad(x, (0, 0, 3, 0))
         # g = self.sigma_block(torch.log10(sigma))
-        g = self.sigma_block(torch.log10(sigma.clamp(min=1e-5)))
+        g = self.sigma_block(torch.log10(sigma.clamp(min=1e-5))) # Schroedinge Bridge 
+
+        # g = self.sigma_block(sigma.clamp(min=1e-5)) # 针对fm的时间嵌入
+        
         ################ original SB
         # sigma = sigma[:, 1:].transpose(1,2)
         # g = self.sigma_block(sigma)

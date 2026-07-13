@@ -2,6 +2,7 @@
 exp/
 logs/
 enhance/
+enhance_debug/
 
 # checkpoints
 *.ckpt
