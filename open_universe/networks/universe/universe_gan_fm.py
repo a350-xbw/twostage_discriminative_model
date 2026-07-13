@@ -365,19 +365,19 @@ class UniverseGAN(Universe):
         x_hat = x_t - t5 * v_pred    # x_hat ≈ x_0  #确认
 
         # ── Braun loss on 1步reverse输出 ─────────────────────────────────────
-        # loss_braun_1step = self.loss_braun(
-        #     torch.complex(x_hat[:, 0].squeeze(1),
-        #                 x_hat[:, 1].squeeze(1)).to(mix.device),
-        #     torch.complex(target_cplx[:, 0].squeeze(1),
-        #                 target_cplx[:, 1].squeeze(1)).to(mix.device),
-        # )
+        loss_braun_1step = self.loss_braun(
+            torch.complex(x_hat[:, 0].squeeze(1),
+                        x_hat[:, 1].squeeze(1)).to(mix.device),
+            torch.complex(target_cplx[:, 0].squeeze(1),
+                        target_cplx[:, 1].squeeze(1)).to(mix.device),
+        )
 
         # ── Time L1 loss on 1步reverse输出 ─────────────────────────────────────────
-        # x_hat_wav = self.deliver_istft(x_hat)
-        # x_hat_wav = self.clampoutput(x_hat_wav, pad_left, pad_right)
-        # x_hat_wav = x_hat_wav.unsqueeze(1)
+        x_hat_wav = self.deliver_istft(x_hat)
+        x_hat_wav = self.clampoutput(x_hat_wav, pad_left, pad_right)
+        x_hat_wav = x_hat_wav.unsqueeze(1)
 
-        # loss_l1_1step = F.l1_loss(x_hat_wav, target)
+        loss_l1_1step = F.l1_loss(x_hat_wav, target)
 
         # ── Braun loss on conditioner output ──────────────────────────────────
         loss_braun_condout = self.loss_braun(
@@ -387,8 +387,8 @@ class UniverseGAN(Universe):
                           target_cplx[:, 1].squeeze(1)).to(mix.device),
         )
         # ── 总loss ───────────────────────────────────────────────────────────
-        # loss_gen = l_cfm + loss_braun_condout + loss_braun_1step + loss_l1_1step
-        loss_gen = l_cfm + loss_braun_condout
+        loss_gen = l_cfm + loss_braun_condout + loss_braun_1step + loss_l1_1step
+        # loss_gen = l_cfm + loss_braun_condout
 
         # ── NaN / Inf guard ───────────────────────────────────────────────────
         if torch.isnan(loss_gen) or torch.isinf(loss_gen):
