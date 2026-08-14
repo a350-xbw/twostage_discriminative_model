@@ -396,13 +396,20 @@ class Universe(pl.LightningModule):
             x_cplx = aux_signal_cplx
         else:
             y = mix_cplx
+            # y_cond = aux_signal_cplx # ！！！！！！！！！！！！！！！！！！！！！！！！！！！condition FM
 
             # ── 初始化: x_T ~ N(y, sigma_max^2 * I) ─────────────────────────         
             # 改成复高斯，和训练一致
             z_init_cplx = torch.randn_like(torch.complex(y[:, 0], y[:, 1]))
+            # z_init_cplx = torch.randn_like(torch.complex(y_cond[:, 0], y_cond[:, 1])) # ！！！！！！！！！！！！！！！！！！！！！！！！！condition FM
+
             z_init = torch.stack([z_init_cplx.real, z_init_cplx.imag], dim=1)
-            x_t    = y + self.fm_sigma_max * z_init
-            # x_t    = y # 不加高斯噪声情况
+
+            # x_t    = y + self.fm_sigma_max * z_init
+            x_t    = y # 不加高斯噪声情况
+            
+            # x_t    = y_cond + self.fm_sigma_max * z_init # condition FM with gaussian
+            # x_t = y_cond # ！！！！！！！！！！！！！！！！！！！！！！！！！！！！！！！！！！！！condition without gaussian
             
             # ── 时间网格: T_rev → t_eps, 单调递减 ───────────────────────────
             # n_steps 个区间, n_steps+1 个端点

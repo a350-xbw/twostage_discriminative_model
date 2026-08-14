@@ -46,6 +46,7 @@ log = logging.getLogger(__name__)
 
 @hydra.main(config_path="./config", config_name="config")
 def main(cfg):
+    log.info(f"\n{'='*80}\n[EXPERIMENT NOTE] {cfg.model.experiment_note}\n{'='*80}\n")
     if utils.ddp.is_rank_zero():
         hydra_conf = HydraConfig().get()
         exp_name = hydra_conf.run.dir

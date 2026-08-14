@@ -125,6 +125,7 @@ class UniverseGAN(Universe):
         fm_sigma_max: float = 0.487,
         fm_T_rev: float = 1.0,
         fm_t_eps: float = 0.03,
+        experiment_note: str = "",     # ← 加这一行
     ):
         super().__init__(
             fs=fs,
@@ -324,18 +325,18 @@ class UniverseGAN(Universe):
 
         # ── FM forward: x_t = (1-t)*x0 + t*y + sigma_t*z ────────────────────
         # x0=clean(target_cplx), y=noisy(mix_cplx)
-        # x_t, z = self._fm_forward_sample(target_cplx, mix_cplx, t)
-        x_t, z = self._fm_forward_sample(target_cplx, y_cond_cplx, t) # condition FM
+        x_t, z = self._fm_forward_sample(target_cplx, mix_cplx, t)
+        # x_t, z = self._fm_forward_sample(target_cplx, y_cond_cplx, t) # ！！！！！！！！！！！！！！！！！！！！！！！！！！condition FM
         # # x_t = self._fm_forward_sample(target_cplx, mix_cplx, t) # 不加高斯噪声的情况
 
         # # ── Target vector field: u_t = (y-x0) + (sigma_max-sigma_min)*z ──────
-        # u_t = self._fm_vector_field_target(target_cplx, mix_cplx, z)
-        x_t, z = self._fm_forward_sample(target_cplx, y_cond_cplx, t) # condition FM
+        u_t = self._fm_vector_field_target(target_cplx, mix_cplx, z)
+        # u_t = self._fm_vector_field_target(target_cplx, y_cond_cplx, z) #！！！！！！！！！！！！！！！！！！！！！！！！！！ condition FM
         # # u_t = self._fm_vector_field_target(target_cplx, mix_cplx) # 不加高斯噪声的情况
 
 
         # ==================👇 t均匀性 + z标准差 + 符号确认，三合一 ================👇
-        if self.global_step % 5000 == 0:
+        if self.global_step % 10000 == 0:
             t5 = t[:, None, None, None, None]
             # ① 符号确认（用真值 u_t）
             err_minus = (x_t - t5 * u_t - target_cplx).abs().mean()   # 期望 ≈0
@@ -440,11 +441,12 @@ class UniverseGAN(Universe):
                  prog_bar=True, batch_size=mix.shape[0], **self.log_kwargs)
         self.log("train/loss", loss_gen,
                  prog_bar=False, batch_size=mix.shape[0], **self.log_kwargs)
-        # self.log("train/loss_braun_1step", loss_braun_1step,
-        #  prog_bar=False, batch_size=mix.shape[0], **self.log_kwargs)
-        # self.log("train/loss_l1_1step", loss_l1_1step,
-        #         prog_bar=False, batch_size=mix.shape[0], **self.log_kwargs)
+        self.log("train/loss_braun_1step", loss_braun_1step,
+                 prog_bar=False, batch_size=mix.shape[0], **self.log_kwargs) 
+        self.log("train/loss_l1_1step", loss_l1_1step,
+                 prog_bar=False, batch_size=mix.shape[0], **self.log_kwargs)
         self.log("grad/score", grad_norm_score, **self.log_kwargs)
+
         self.log("grad/cond",  grad_norm_cond,  **self.log_kwargs)
 
     def step_schedulers(self, sch_score):

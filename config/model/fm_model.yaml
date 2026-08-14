@@ -3,6 +3,8 @@
 _target_: open_universe.networks.universe.UniverseGAN_fm   # <-- point to FM class
 fs: 48000
 
+experiment_note: "Optimizer FM. CFM Loss and Braun Cond Loss and one step reverse Time L1 loss and Braun score loss, Train with Gaussian, Inference remove Gaussian"
+
 normalization_norm: 2
 normalization_kwargs:
   ref: both

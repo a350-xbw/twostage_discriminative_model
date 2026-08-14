@@ -1,17 +1,17 @@
 #!/bin/bash 
 
-#SBATCH --job-name=enhance_03-07_trian_FM_Initial_enhance_with_gaussian_n1
+#SBATCH --job-name=score_FM_no_gaussian_during_training_n10
 #SBATCH -o logs/%x-%j.log
 #SBATCH -e logs/%x-%j.log
 #SBATCH --cpus-per-task=2
 #SBATCH --mem=16G 
 #SBATCH --time=8-00:00:00 
-#SBATCH --gres=gpu:a100:1 
+#SBATCH --gres=gpu:1 
 #SBATCH --partition=ifn
 #SBATCH --qos=low
 
-# source ~/anaconda3/etc/profile.d/conda.sh
-# conda activate open-universe-new
+source ~/anaconda3/etc/profile.d/conda.sh
+conda activate open-universe
 
 # gpu:pro6000b_24gb
 
@@ -23,10 +23,10 @@
 # # enhance
 # python -m open_universe.bin.enhance_fm\
 #     /beegfs/work_fast/teamproject_mmseg/DATA/my_testset/noisy \
-#     /beegfs/work_fast/teamproject_mmseg/twostages_discriminative_model/enhance_debug/03-07_trian_FM_Initial_enhance_with_gaussian_n1 \
-#     --model /beegfs/work_fast/teamproject_mmseg/twostages_discriminative_model/exp/fm/03-07_trian_with_gaussian_without_new_loss/checkpoints/step-00500000_pesq-1.6837.ckpt \
+#     /beegfs/work_fast/teamproject_mmseg/twostages_discriminative_model/enhance_new/FM_no_gaussian_during_training_n10 \
+#     --model /beegfs/work_fast/teamproject_mmseg/twostages_discriminative_model/exp/fm/01-07_train_without_gaussian_with_new_loss/checkpoints/step-00500000_pesq-1.7346.ckpt \
 #     --device cuda:0 \
-#     --n-steps 1\
+#     --n-steps 10\
 #     --use-aux-signal False \
 #     --model-strict \
 #     --save-at-model-fs 
@@ -36,14 +36,14 @@
 set -o pipefail   # 注意：不加 -e，让单个指标失败不影响其它
 
 # ===================== 只改这里 =====================
-TAG=03-07_trian_FM_Initial_enhance_with_gaussian_n1                               # 实验标签，所有输出都用它
-ENH=/beegfs/work_fast/teamproject_mmseg/twostages_discriminative_model/enhance_debug/03-07_trian_FM_Initial_enhance_with_gaussian_n1   # 增强结果目录
+TAG=FM_no_gaussian_during_training_n10                        # 实验标签，所有输出都用它
+ENH=/beegfs/work_fast/teamproject_mmseg/twostages_discriminative_model/enhance_new/FM_no_gaussian_during_training_n10   # 增强结果目录
 CLEAN=/beegfs/work_fast/teamproject_mmseg/DATA/my_testset/clean
 TARGET_FS=48000
 # ===================================================
 
 TOOLS=/beegfs/work_fast/teamproject_mmseg/open-universe/tools
-SCORE=/beegfs/work_fast/teamproject_mmseg/debug_Score
+SCORE=/beegfs/work_fast/teamproject_mmseg/twostages_discriminative_model/score_new
 PRIMARY=/beegfs/work_fast/teamproject_mmseg/urgent2024_challenge/DNSMOS/sig_bak_ovr.onnx
 P808=/beegfs/work_fast/teamproject_mmseg/urgent2024_challenge/DNSMOS/model_v8.onnx
 NISQA_MODEL=/beegfs/work_fast/teamproject_mmseg/urgent2024_challenge/lib/NISQA/weights/nisqa.tar
